@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo CamScanMe: dokumen dengan sudut bingkai pindai dan garis pindai -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- kertas -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M40,34 L62,34 L70,42 L70,74 L40,74 Z" />
+    <path android:fillColor="#FFB8EDE2"
+        android:pathData="M62,34 L62,42 L70,42 Z" />
+    <!-- baris teks -->
+    <path android:fillColor="#FF0FA88C" android:pathData="M45,48 h18 v3 h-18 z" />
+    <path android:fillColor="#FF0FA88C" android:pathData="M45,55 h20 v3 h-20 z" />
+    <path android:fillColor="#FF0FA88C" android:pathData="M45,62 h13 v3 h-13 z" />
+    <!-- sudut bingkai pindai -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="4"
+        android:pathData="M28,38 L28,28 L38,28 M70,28 L80,28 L80,38 M80,70 L80,80 L70,80 M38,80 L28,80 L28,70" />
+    <!-- garis pindai -->
+    <path android:fillColor="#FFFFD54F" android:pathData="M32,59 h44 v3 h-44 z" />
+</vector>
