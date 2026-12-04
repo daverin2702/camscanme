@@ -133,6 +133,7 @@ class ScreensTest {
     @Test
     fun stempelLokasiOpenStreetMap() {
         val addr = runBlocking { com.daverin.camscanme.util.GeoStamp.reverse(-6.2349, 106.9896) }
+        android.util.Log.i("OSMTEST", "alamat=$addr")
         org.junit.Assert.assertNotNull("Alamat OSM kosong", addr)
         org.junit.Assert.assertTrue("Alamat: $addr", addr!!.contains("Bekasi", ignoreCase = true) || addr.contains("Jawa Barat"))
         val bmp = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888)
@@ -145,6 +146,5 @@ class ScreensTest {
         java.io.File(ctx.getExternalFilesDir(null), "contoh_stempel.jpg").outputStream().use {
             out.compress(Bitmap.CompressFormat.JPEG, 85, it)
         }
-        throw AssertionError("INFO alamat OSM = $addr")
     }
 }
