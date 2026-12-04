@@ -20,6 +20,8 @@ enum class ScanFilter(val label: String) {
     BW("Hitam Putih"),
     ECO("Hemat Tinta"),
     NO_SHADOW("Hapus Bayangan"),
+    NO_MARKS("Hapus Penanda"),
+    RESTORE("Pulihkan Foto"),
 }
 
 data class EditParams(
@@ -51,6 +53,8 @@ object ImageFilters {
         ScanFilter.MAGIC -> normalizeBackground(src, keepColor = true, strength = 1.0f, boost = 1.2f)
         ScanFilter.NO_SHADOW -> normalizeBackground(src, keepColor = true, strength = 1.0f, boost = 1.0f)
         ScanFilter.BW -> adaptiveThreshold(src, 0.88f)
+        ScanFilter.NO_MARKS -> removeMarks(src)
+        ScanFilter.RESTORE -> restorePhoto(src)
         ScanFilter.ECO -> {
             val bw = normalizeBackground(src, keepColor = false, strength = 1.0f, boost = 1.0f)
             colorMatrix(bw, contrastMatrix(0.75f, 60f))
@@ -203,6 +207,141 @@ object ImageFilters {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(px, 0, w, 0, 0, w, h)
         return out
+    }
+
+    /**
+     * Hapus Penanda: menghapus coretan pena berwarna (biru, merah, hijau) dan stabilo,
+     * sementara teks cetak hitam/abu-abu tetap ada. Latar kertas dibuat putih bersih.
+     */
+    fun removeMarks(src: Bitmap): Bitmap {
+        val clean = normalizeBackground(src, keepColor = true, strength = 1.0f, boost = 1.0f)
+        val w = clean.width
+        val h = clean.height
+        val px = IntArray(w * h)
+        clean.getPixels(px, 0, w, 0, 0, w, h)
+        for (i in px.indices) {
+            val c = px[i]
+            val r = c shr 16 and 0xff
+            val g = c shr 8 and 0xff
+            val b = c and 0xff
+            val mx = max(r, max(g, b))
+            val mn = min(r, min(g, b))
+            val sat = mx - mn
+            px[i] = if (sat > 45) {
+                Color.WHITE
+            } else {
+                // jadikan abu-abu netral agar sisa warna samar hilang
+                val l = (r * 77 + g * 150 + b * 29) shr 8
+                Color.rgb(l, l, l)
+            }
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    /** Pulihkan Foto: auto-levels per kanal, warna lebih hidup, dan sedikit penajaman. */
+    fun restorePhoto(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        val px = IntArray(w * h)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+        val hist = Array(3) { IntArray(256) }
+        var i = 0
+        while (i < px.size) {
+            val c = px[i]
+            hist[0][c shr 16 and 0xff]++; hist[1][c shr 8 and 0xff]++; hist[2][c and 0xff]++
+            i += 3
+        }
+        val total = (px.size + 2) / 3
+        val lo = IntArray(3); val hi = IntArray(3)
+        for (ch in 0..2) {
+            var acc = 0
+            lo[ch] = 0
+            for (v in 0..255) { acc += hist[ch][v]; if (acc > total * 0.01) { lo[ch] = v; break } }
+            acc = 0
+            hi[ch] = 255
+            for (v in 255 downTo 0) { acc += hist[ch][v]; if (acc > total * 0.01) { hi[ch] = v; break } }
+            if (hi[ch] - lo[ch] < 30) { lo[ch] = 0; hi[ch] = 255 }
+        }
+        val lut = Array(3) { ch ->
+            IntArray(256) { v -> (((v - lo[ch]) * 255f) / (hi[ch] - lo[ch])).roundToInt().coerceIn(0, 255) }
+        }
+        val tmp = IntArray(px.size)
+        for (k in px.indices) {
+            val c = px[k]
+            var r = lut[0][c shr 16 and 0xff].toFloat()
+            var g = lut[1][c shr 8 and 0xff].toFloat()
+            var b = lut[2][c and 0xff].toFloat()
+            val l = r * 0.3f + g * 0.59f + b * 0.11f
+            r = l + (r - l) * 1.18f; g = l + (g - l) * 1.18f; b = l + (b - l) * 1.18f
+            tmp[k] = Color.rgb(r.roundToInt().coerceIn(0, 255), g.roundToInt().coerceIn(0, 255), b.roundToInt().coerceIn(0, 255))
+        }
+        // unsharp mask ringan (kernel 3x3)
+        val outPx = tmp.copyOf()
+        for (y in 1 until h - 1) {
+            for (x in 1 until w - 1) {
+                val k = y * w + x
+                var sr = 0; var sg = 0; var sb = 0
+                for (dy in -1..1) for (dx in -1..1) {
+                    val c = tmp[k + dy * w + dx]
+                    sr += c shr 16 and 0xff; sg += c shr 8 and 0xff; sb += c and 0xff
+                }
+                val c = tmp[k]
+                val r = (c shr 16 and 0xff); val g = (c shr 8 and 0xff); val b = (c and 0xff)
+                outPx[k] = Color.rgb(
+                    (r + (r - sr / 9) * 0.6f).roundToInt().coerceIn(0, 255),
+                    (g + (g - sg / 9) * 0.6f).roundToInt().coerceIn(0, 255),
+                    (b + (b - sb / 9) * 0.6f).roundToInt().coerceIn(0, 255),
+                )
+            }
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(outPx, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    /** Stempel waktu (tanggal & jam) di pojok kanan bawah, gaya kamera timestamp. */
+    fun stampTimestamp(src: Bitmap, lines: List<String>): Bitmap {
+        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        val c = Canvas(out)
+        val size = max(out.width, out.height) * 0.032f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 152, 0)
+            textSize = size
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            setShadowLayer(size * 0.12f, size * 0.05f, size * 0.05f, Color.BLACK)
+        }
+        val margin = size * 0.8f
+        var y = out.height - margin
+        for (line in lines.reversed()) {
+            c.drawText(line, out.width - margin, y, paint)
+            y -= size * 1.25f
+        }
+        return out
+    }
+
+    /** Warna latar sekitar suatu area (median cincin di luar kotak) - untuk Hapus Cerdas. */
+    fun sampleBackground(bmp: Bitmap, left: Int, top: Int, right: Int, bottom: Int): Int {
+        val l = left.coerceIn(0, bmp.width - 1); val t = top.coerceIn(0, bmp.height - 1)
+        val r = right.coerceIn(0, bmp.width - 1); val b = bottom.coerceIn(0, bmp.height - 1)
+        val rs = ArrayList<Int>(); val gs = ArrayList<Int>(); val bs = ArrayList<Int>()
+        fun add(x: Int, y: Int) {
+            val c = bmp.getPixel(x, y)
+            rs += c shr 16 and 0xff; gs += c shr 8 and 0xff; bs += c and 0xff
+        }
+        val stepX = max(1, (r - l) / 40)
+        val stepY = max(1, (b - t) / 40)
+        var x = l
+        while (x <= r) { add(x, t); add(x, b); x += stepX }
+        var y = t
+        while (y <= b) { add(l, y); add(r, y); y += stepY }
+        if (rs.isEmpty()) return Color.WHITE
+        rs.sort(); gs.sort(); bs.sort()
+        // ambil persentil 70 agar condong ke warna kertas (lebih terang dari tinta)
+        val k = (rs.size * 0.7f).toInt().coerceIn(0, rs.size - 1)
+        return Color.rgb(rs[k], gs[k], bs[k])
     }
 
     fun watermark(src: Bitmap, text: String): Bitmap {

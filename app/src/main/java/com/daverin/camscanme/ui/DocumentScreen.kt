@@ -88,7 +88,10 @@ fun DocumentScreen(
     openPage: (Int) -> Unit,
     openOcr: (List<Int>?) -> Unit,
     openDoc: (String) -> Unit,
+    nav: Nav,
+    initialSelect: Boolean = false,
 ) {
+    val tools = rememberToolRunner(nav)
     val context = LocalContext.current
     val store = remember { DocStore.get(context) }
     val docs by store.docs.collectAsState()
@@ -103,7 +106,7 @@ fun DocumentScreen(
     var deletePages by remember { mutableStateOf<List<Int>?>(null) }
     var pdfAction by remember { mutableStateOf<String?>(null) } // "share" | "save"
     var pendingSaveOpt by remember { mutableStateOf(PdfOptions()) }
-    var selectMode by remember { mutableStateOf(false) }
+    var selectMode by remember { mutableStateOf(initialSelect) }
     var selected by remember { mutableStateOf(setOf<Int>()) }
 
     LaunchedEffect(doc == null) { if (doc == null) onBack() }
@@ -192,6 +195,39 @@ fun DocumentScreen(
                                     DropdownMenuItem(text = { Text("Ekstrak teks (OCR)") },
                                         leadingIcon = { Icon(Icons.Filled.TextFields, null) },
                                         onClick = { menu = false; openOcr(null) })
+                                    DropdownMenuItem(text = { Text("Ke Word") },
+                                        leadingIcon = { Icon(Icons.Filled.TextFields, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.TO_WORD, doc.id) })
+                                    DropdownMenuItem(text = { Text("Ke Excel") },
+                                        leadingIcon = { Icon(Icons.Filled.TextFields, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.TO_EXCEL, doc.id) })
+                                    DropdownMenuItem(text = { Text("Ke PPT") },
+                                        leadingIcon = { Icon(Icons.Filled.TextFields, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.TO_PPT, doc.id) })
+                                    DropdownMenuItem(text = { Text("PDF ke Gambar Panjang") },
+                                        leadingIcon = { Icon(Icons.Filled.Image, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.PDF_TO_LONG, doc.id) })
+                                    DropdownMenuItem(text = { Text("Tanda tangani") },
+                                        leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.SIGN, doc.id) })
+                                    DropdownMenuItem(text = { Text("Tambah Tanda Air") },
+                                        leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.WATERMARK, doc.id) })
+                                    DropdownMenuItem(text = { Text("Hapus Penanda") },
+                                        leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.REMOVE_MARKS, doc.id) })
+                                    DropdownMenuItem(text = { Text("Urutkan Ulang Halaman") },
+                                        leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.REORDER, doc.id) })
+                                    DropdownMenuItem(text = { Text("Kunci PDF (kata sandi)") },
+                                        leadingIcon = { Icon(Icons.Filled.Save, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.LOCK, doc.id) })
+                                    DropdownMenuItem(text = { Text("Kompres PDF") },
+                                        leadingIcon = { Icon(Icons.Filled.PictureAsPdf, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.COMPRESS, doc.id) })
+                                    DropdownMenuItem(text = { Text("Cetak") },
+                                        leadingIcon = { Icon(Icons.Filled.Image, null) },
+                                        onClick = { menu = false; tools.exec(ToolId.PRINT, doc.id) })
                                     DropdownMenuItem(text = { Text("Pilih halaman") },
                                         leadingIcon = { Icon(Icons.Filled.CheckCircle, null) },
                                         onClick = { menu = false; selectMode = true })
@@ -210,7 +246,7 @@ fun DocumentScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (selectMode) BrandDark else Brand,
+                        containerColor = if (selectMode) BrandLight else Header,
                         titleContentColor = Color.White,
                         navigationIconContentColor = Color.White,
                         actionIconContentColor = Color.White
@@ -218,7 +254,7 @@ fun DocumentScreen(
                 )
             },
             bottomBar = {
-                Surface(color = Color.White, shadowElevation = 8.dp) {
+                Surface(color = Header, shadowElevation = 8.dp) {
                     Row(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
@@ -334,8 +370,8 @@ private fun BottomAction(icon: ImageVector, label: String, onClick: () -> Unit) 
         Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, label, tint = BrandDark)
-        Text(label, fontSize = 11.sp, color = BrandDark)
+        Icon(icon, label, tint = TextMain)
+        Text(label, fontSize = 11.sp, color = TextMain)
     }
 }
 
@@ -365,7 +401,7 @@ private fun PageCard(
                 .background(Color.White)
                 .border(
                     if (selected) 3.dp else 1.dp,
-                    if (selected) Brand else Color(0xFFDDE2E5),
+                    if (selected) Brand else Divider,
                     RoundedCornerShape(8.dp)
                 )
                 .combinedClickable(onClick = onClick, onLongClick = onLong)

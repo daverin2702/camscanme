@@ -192,6 +192,40 @@ class DocStore private constructor(private val context: Context) {
         }
     }
 
+    /** Buat dokumen kosong lalu isi halaman satu per satu dengan [appendBitmap] (hemat memori). */
+    suspend fun createEmpty(name: String, tag: String = ""): ScanDoc = withContext(Dispatchers.IO) {
+        val id = UUID.randomUUID().toString()
+        docDir(id).mkdirs()
+        val now = System.currentTimeMillis()
+        val doc = ScanDoc(id, name, now, now, emptyList(), tag)
+        update { it.add(0, doc) }
+        doc
+    }
+
+    suspend fun appendBitmap(docId: String, bmp: Bitmap) = withContext(Dispatchers.IO) {
+        val name = saveBitmap(docId, bmp)
+        update { list ->
+            val i = list.indexOfFirst { it.id == docId }
+            if (i >= 0) list[i] = list[i].copy(pages = list[i].pages + name, updated = System.currentTimeMillis())
+        }
+    }
+
+    /** Terapkan perubahan gambar ke semua halaman (filter massal, tanda air, dll.). */
+    suspend fun transformAll(docId: String, onProgress: (Int, Int) -> Unit = { _, _ -> }, fn: (Bitmap) -> Bitmap) {
+        val d = get(docId) ?: return
+        d.pages.indices.forEach { i ->
+            onProgress(i + 1, d.pages.size)
+            val cur = get(docId) ?: return
+            val name = cur.pages.getOrNull(i) ?: return@forEach
+            val bmp = withContext(Dispatchers.IO) { BitmapUtils.decodeFile(pageFile(docId, name), BitmapUtils.MAX_SIDE) }
+                ?: return@forEach
+            val out = withContext(Dispatchers.Default) { fn(bmp) }
+            replacePage(docId, i, out)
+            if (out !== bmp) out.recycle()
+            bmp.recycle()
+        }
+    }
+
     suspend fun addPages(docId: String, uris: List<Uri>) = withContext(Dispatchers.IO) {
         val added = uris.mapNotNull { importUri(docId, it) }
         update { list ->

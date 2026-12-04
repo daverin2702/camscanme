@@ -77,5 +77,13 @@ dependencies {
     // OCR (ekstrak teks), model terbundel - bekerja offline
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
+    // Scan Kode QR (antarmuka pemindai dari Google Play Services)
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Penerjemahan foto (model diunduh sekali)
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
+    // Pas Foto: ganti latar
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+
     implementation("io.coil-kt:coil-compose:2.7.0")
 }

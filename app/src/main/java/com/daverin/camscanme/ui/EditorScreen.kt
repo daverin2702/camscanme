@@ -108,15 +108,25 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Coretan bebas. Koordinat dinormalisasi 0..1 terhadap gambar; tebal relatif terhadap lebar gambar. */
-private data class Ink(val points: List<Offset>, val color: Color, val widthFrac: Float, val kind: PenKind)
+private data class Ink(val points: List<Offset>, val color: Color, val widthFrac: Float, val kind: PenKind, val fill: Int = 0)
 
 /** Teks tambahan. pos = kiri-baseline (0..1); sizeFrac = tinggi huruf relatif lebar gambar. */
 private data class TextMark(val text: String, val pos: Offset, val sizeFrac: Float, val color: Color, val bold: Boolean)
 
-private enum class PenKind(val label: String) { PEN("Pena"), HIGHLIGHT("Stabilo"), WHITEOUT("Tip-Ex") }
+private enum class PenKind(val label: String) { PEN("Pena"), HIGHLIGHT("Stabilo"), WHITEOUT("Tip-Ex"), ERASE("Hapus Cerdas") }
 
 private val penColors = listOf(Color.Black, Color(0xFF1546C9), Color(0xFFD32F2F), Color(0xFF2E7D32))
 private val highlightColors = listOf(Color(0xFFFFEB3B), Color(0xFF76FF03), Color(0xFF18FFFF), Color(0xFFFF80AB))
+
+/** Warna latar di sekitar goresan Hapus Cerdas (diambil dari gambar). */
+private fun eraseFill(bmp: Bitmap, pts: List<Offset>, widthFrac: Float): Int {
+    val pad = widthFrac * bmp.width
+    val l = (pts.minOf { it.x } * bmp.width - pad * 1.5f).toInt()
+    val t = (pts.minOf { it.y } * bmp.height - pad * 1.5f).toInt()
+    val r = (pts.maxOf { it.x } * bmp.width + pad * 1.5f).toInt()
+    val b = (pts.maxOf { it.y } * bmp.height + pad * 1.5f).toInt()
+    return ImageFilters.sampleBackground(bmp, l, t, r, b)
+}
 
 private fun textPaint(sizePx: Float, color: Color, bold: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     textSize = sizePx
@@ -132,6 +142,7 @@ private fun inkPaint(widthPx: Float, ink: Ink) = Paint(Paint.ANTI_ALIAS_FLAG).ap
         PenKind.PEN -> { color = ink.color.toArgb(); strokeCap = Paint.Cap.ROUND }
         PenKind.HIGHLIGHT -> { color = ink.color.copy(alpha = 0.38f).toArgb(); strokeCap = Paint.Cap.SQUARE }
         PenKind.WHITEOUT -> { color = android.graphics.Color.WHITE; strokeCap = Paint.Cap.SQUARE }
+        PenKind.ERASE -> { color = ink.fill; strokeCap = Paint.Cap.ROUND }
     }
 }
 
@@ -143,6 +154,7 @@ fun EditorScreen(
     onBack: () -> Unit,
     onIndexChange: (Int) -> Unit,
     openOcr: (Int) -> Unit,
+    startTool: String? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -208,6 +220,17 @@ fun EditorScreen(
                 thumbs[flt] = withContext(Dispatchers.Default) { ImageFilters.applyFilter(small, flt) }
             }
         }
+    }
+
+    // Mulai langsung dari alat tertentu (Tanda tangani / Hapus Cerdas)
+    var startHandled by remember(pageName) { mutableStateOf(false) }
+    LaunchedEffect(preview != null, signature) {
+        if (preview == null || startHandled) return@LaunchedEffect
+        when (startTool) {
+            "sign" -> if (signature != null) showSig = true else if (!sigFile.exists()) padOpen = true else return@LaunchedEffect
+            "erase" -> { drawMode = true; penKind = PenKind.ERASE; penWidth = 0.035f }
+        }
+        startHandled = true
     }
 
     LaunchedEffect(previewBase, params) {
@@ -279,7 +302,8 @@ fun EditorScreen(
                     val c = Canvas(r)
                     val W = r.width.toFloat()
                     val H = r.height.toFloat()
-                    inkList.forEach { ink ->
+                    inkList.forEach { inkIn ->
+                        val ink = if (inkIn.kind == PenKind.ERASE) inkIn.copy(fill = eraseFill(r, inkIn.points, inkIn.widthFrac)) else inkIn
                         val path = android.graphics.Path()
                         path.moveTo(ink.points[0].x * W, ink.points[0].y * H)
                         for (i in 1 until ink.points.size) path.lineTo(ink.points[i].x * W, ink.points[i].y * H)
@@ -373,7 +397,8 @@ fun EditorScreen(
                                         },
                                         onDragEnd = {
                                             if (currentInk.size > 1) {
-                                                inks.add(Ink(currentInk, penColor, penWidth, penKind))
+                                                val fill = if (penKind == PenKind.ERASE) preview?.let { eraseFill(it, currentInk, penWidth) } ?: 0 else 0
+                                                inks.add(Ink(currentInk, penColor, penWidth, penKind, fill))
                                                 history.add("ink")
                                             }
                                             currentInk = emptyList()
@@ -413,6 +438,7 @@ fun EditorScreen(
                                 PenKind.PEN -> ink.color to StrokeCap.Round
                                 PenKind.HIGHLIGHT -> ink.color.copy(alpha = 0.38f) to StrokeCap.Square
                                 PenKind.WHITEOUT -> Color.White to StrokeCap.Square
+                                PenKind.ERASE -> (if (ink.fill == 0) Color.White.copy(alpha = 0.6f) else Color(ink.fill)) to StrokeCap.Round
                             }
                             drawPath(
                                 pathOf(ink.points), col,
@@ -490,6 +516,7 @@ fun EditorScreen(
                                     PenKind.PEN -> 0.006f
                                     PenKind.HIGHLIGHT -> 0.025f
                                     PenKind.WHITEOUT -> 0.03f
+                                    PenKind.ERASE -> 0.035f
                                 }
                             },
                             onColor = { penColor = it },
@@ -659,7 +686,9 @@ private fun PenPanel(
             TextButton(onClick = onDone) { Text("Selesai", color = Brand, fontWeight = FontWeight.Bold) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-            if (kind != PenKind.WHITEOUT) {
+            if (kind == PenKind.ERASE) {
+                Text("Usap bagian yang ingin dihapus (noda, tulisan, cap). Diisi warna kertas di sekitarnya.", color = Color(0xFF9FB3BA), fontSize = 12.sp)
+            } else if (kind != PenKind.WHITEOUT) {
                 (if (kind == PenKind.HIGHLIGHT) highlightColors else penColors).forEach { c ->
                     Box(
                         Modifier
