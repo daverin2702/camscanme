@@ -3,6 +3,7 @@ name: UI test (emulator)
 on:
   push:
     branches: [ main ]
+    paths-ignore: [ 'ios/**', '.github/workflows/ios.yml', 'README.md' ]
   workflow_dispatch:
 
 jobs:

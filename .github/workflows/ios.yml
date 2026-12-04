@@ -1,0 +1,73 @@
+name: iOS build
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'ios/**', '.github/workflows/ios.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validasi file Word/Excel/PPT
+        run: |
+          mkdir -p /tmp/oc
+          python3 -c "from PIL import Image; Image.new('RGB',(120,170),'white').save('/tmp/oc/p.jpg')" 2>/dev/null || (pip3 install --break-system-packages pillow >/dev/null && python3 -c "from PIL import Image; Image.new('RGB',(120,170),'white').save('/tmp/oc/p.jpg')")
+          swiftc ios/CamScanMe/Util/Office.swift ios/tools/office_check/main.swift -o /tmp/oc/check
+          /tmp/oc/check /tmp/oc
+          pip3 install --break-system-packages python-docx openpyxl python-pptx >/dev/null
+          python3 ios/tools/office_check.py /tmp/oc
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build IPA (unsigned, untuk AltStore/Sideloadly)
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild -project CamScanMe.xcodeproj -scheme CamScanMe -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)|\*\*" || true
+          test -d build/Build/Products/Release-iphoneos/CamScanMe.app
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/CamScanMe.app Payload/
+          zip -qr "CamScanMe-iOS-v1.0.${{ github.run_number }}.ipa" Payload
+          ls -la *.ipa
+
+      - name: Test di simulator iPhone
+        run: |
+          cd ios
+          DEV=$(xcrun simctl list devices available | grep -E "^\s+iPhone [0-9]+ \(" | head -1 | sed -E 's/^ +(iPhone [0-9]+) \(.*/\1/')
+          echo "Simulator: $DEV"
+          xcodebuild test -project CamScanMe.xcodeproj -scheme CamScanMe \
+            -destination "platform=iOS Simulator,name=$DEV" -derivedDataPath simbuild \
+            -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO > /tmp/test.log 2>&1; RC=$?
+          grep -E "error:|Test Case .*(passed|failed|skipped)|OCR:|SOLVER:|OSMTEST|TRTEST|XCTAssert|failed -|\*\* TEST" /tmp/test.log | head -150
+          exit $RC
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CamScanMe-iOS
+          path: |
+            ios/*.ipa
+            ios/TestResults.xcresult
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-v1.0.${{ github.run_number }}
+          name: CamScanMe iOS v1.0.${{ github.run_number }}
+          body: |
+            File **.ipa** untuk iPhone/iPad (iOS 16+). Pasang dengan Apple ID gratis lewat **AltStore** atau **Sideloadly** (lihat README bagian iOS). Perlu dipasang ulang setiap 7 hari.
+          files: ios/*.ipa

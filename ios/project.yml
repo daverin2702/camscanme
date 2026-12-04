@@ -1,0 +1,82 @@
+name: CamScanMe
+options:
+  bundleIdPrefix: com.daverin
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  CamScanMe:
+    type: application
+    platform: iOS
+    sources:
+      - path: CamScanMe
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.daverin.camscanme
+        PRODUCT_NAME: CamScanMe
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: CamScanMe/Info.plist
+    info:
+      path: CamScanMe/Info.plist
+      properties:
+        CFBundleDisplayName: CamScanMe
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+        NSCameraUsageDescription: "Kamera dipakai untuk memindai dokumen, kartu ID, pas foto, kode QR, dan terjemahan langsung."
+        NSPhotoLibraryUsageDescription: "Akses foto untuk mengimpor gambar ke dokumen."
+        NSPhotoLibraryAddUsageDescription: "Menyimpan halaman dokumen sebagai gambar ke Foto."
+        NSLocationWhenInUseUsageDescription: "Lokasi dipakai untuk mencetak alamat dan koordinat pada Stempel waktu."
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: Gambar
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image]
+  CamScanMeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [CamScanMeTests]
+    dependencies:
+      - target: CamScanMe
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.daverin.camscanme.tests
+  CamScanMeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [CamScanMeUITests]
+    dependencies:
+      - target: CamScanMe
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.daverin.camscanme.uitests
+        TEST_TARGET_NAME: CamScanMe
+schemes:
+  CamScanMe:
+    build:
+      targets:
+        CamScanMe: all
+    test:
+      gatherCoverageData: false
+      targets:
+        - CamScanMeTests
+        - CamScanMeUITests
