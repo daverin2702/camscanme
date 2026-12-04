@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-15
@@ -52,7 +56,7 @@ jobs:
           xcodebuild test -project CamScanMe.xcodeproj -scheme CamScanMe \
             -destination "platform=iOS Simulator,name=$DEV" -derivedDataPath simbuild \
             -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO > /tmp/test.log 2>&1; RC=$?
-          grep -E "error:|Test Case .*(passed|failed|skipped)|OCR:|SOLVER:|OSMTEST|TRTEST|XCTAssert|failed -|\*\* TEST" /tmp/test.log | head -150
+          grep -E "error:|Test Case .*(passed|failed|skipped)|OCR:|SOLVER:|OSMTEST|TRTEST|UIOCR|UITR|XCTAssert|failed -|\*\* TEST" /tmp/test.log | head -150
           exit $RC
 
       - uses: actions/upload-artifact@v4

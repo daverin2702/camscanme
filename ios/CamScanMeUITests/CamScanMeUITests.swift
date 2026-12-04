@@ -54,4 +54,92 @@ final class CamScanMeUITests: XCTestCase {
             app.buttons["back"].tap()
         }
     }
+
+    private func openSample() {
+        let row = app.descendants(matching: .any)["doc_Contoh Uji"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["page_0"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+
+    func testEditFilterCropSign() {
+        openSample()
+        el("page_0").tap()
+        XCTAssertTrue(el("ptool_filter").waitForExistence(timeout: 5))
+        shot("pageedit")
+        el("ptool_filter").tap()
+        XCTAssertTrue(el("filter_Hitam Putih").waitForExistence(timeout: 15))
+        el("filter_Hitam Putih").tap()
+        sleep(2)
+        shot("editor_bw")
+        el("editor_save").tap()
+        XCTAssertTrue(el("ptool_crop").waitForExistence(timeout: 15))
+        el("ptool_crop").tap()
+        XCTAssertTrue(el("crop_apply").waitForExistence(timeout: 10))
+        sleep(2)
+        shot("crop")
+        el("crop_apply").tap()
+        sleep(1)
+        el("edit_Teks").tap()
+        XCTAssertTrue(el("mark_text").waitForExistence(timeout: 5))
+        el("mark_text").tap()
+        el("mark_text").typeText("Disetujui")
+        app.buttons["OK"].tap()
+        shot("text_mark")
+        el("editor_save").tap()
+        XCTAssertTrue(el("ptool_reorder").waitForExistence(timeout: 15))
+    }
+
+    func testReorderAndCollage() {
+        openSample()
+        el("page_0").tap()
+        XCTAssertTrue(el("ptool_reorder").waitForExistence(timeout: 5))
+        el("ptool_reorder").tap()
+        XCTAssertTrue(el("reorder_save").waitForExistence(timeout: 5))
+        shot("reorder")
+        el("reorder_save").tap()
+        XCTAssertTrue(el("ptool_collage").waitForExistence(timeout: 5))
+        el("ptool_collage").tap()
+        XCTAssertTrue(el("collage_save").waitForExistence(timeout: 5))
+        sleep(3)
+        shot("collage")
+        el("collage_save").tap()
+        XCTAssertTrue(el("page_0").waitForExistence(timeout: 20))
+    }
+
+    func testOcrAndTranslate() {
+        openSample()
+        el("doc_more").tap()
+        app.buttons["Ekstrak teks (OCR)"].tap()
+        let tv = el("ocr_text")
+        XCTAssertTrue(tv.waitForExistence(timeout: 30))
+        let txt = (tv.value as? String) ?? ""
+        print("UIOCR:", txt.prefix(120))
+        XCTAssertTrue(txt.lowercased().contains("morning"))
+        el("to_translate").tap()
+        let tr = el("translated")
+        XCTAssertTrue(tr.waitForExistence(timeout: 30))
+        let ok = NSPredicate(format: "value CONTAINS[c] 'pagi'")
+        expectation(for: ok, evaluatedWith: tr)
+        waitForExpectations(timeout: 60)
+        print("UITR:", (tr.value as? String ?? "").prefix(120))
+        shot("translate")
+    }
+
+    func testIdCardAndCamera() {
+        app.buttons["tool_idCard"].tap()
+        XCTAssertTrue(el("id_make").waitForExistence(timeout: 5))
+        el("idtype_SIM").tap()
+        shot("idcard")
+        el("back").tap()
+        app.buttons["tool_qr"].tap()
+        XCTAssertTrue(el("shutter").waitForExistence(timeout: 10))
+        for m in ["translate", "word", "text", "timestamp", "idphoto"] {
+            el("mode_\(m)").tap()
+            sleep(1)
+            shot("cam_\(m)")
+        }
+    }
 }

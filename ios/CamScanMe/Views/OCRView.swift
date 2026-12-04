@@ -24,6 +24,7 @@ struct OCRView: View {
             SimpleTopBar(title: title) {
                 if mode == .text {
                     Button { router.push(.ocr(docId, .translate)) } label: { Image(systemName: "character.bubble").padding(6) }
+                        .accessibilityIdentifier("to_translate")
                 }
             }
             if loading {
