@@ -177,6 +177,7 @@ interface Nav {
     fun openTab(tab: Int)
     fun openIdCard()
     fun openCamera(mode: String)
+    fun openCollage(id: String)
 }
 
 class ToolRunner(

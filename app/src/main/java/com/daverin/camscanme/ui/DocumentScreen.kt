@@ -84,6 +84,14 @@ import coil.compose.AsyncImage
 import com.daverin.camscanme.data.DocStore
 import com.daverin.camscanme.util.Exporter
 import com.daverin.camscanme.util.PdfOptions
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -131,6 +139,7 @@ fun DocumentScreen(
     var moveOpen by remember { mutableStateOf(false) }
     var lockOpen by remember { mutableStateOf(false) }
     var recrop by remember { mutableStateOf<Int?>(null) }
+    var gridMode by remember { mutableStateOf(initialSelect) }
 
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_SHORT).show()
 
@@ -173,11 +182,18 @@ fun DocumentScreen(
                     },
                     title = {
                         if (selectMode) Text("${selected.size} halaman dipilih")
-                        else Column(Modifier.clickable { rename = true }) {
-                            Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp)
+                        else Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "${doc.pages.size} halaman · ${formatSize(store.totalSizeBytes(doc))}",
-                                fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f)
+                                doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 20.sp,
+                                modifier = Modifier.weight(1f, fill = false).clickable { rename = true }
+                            )
+                            Icon(Icons.Filled.Edit, "Ganti nama", modifier = Modifier.padding(start = 4.dp).size(22.dp).clickable { rename = true })
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (doc.tags.isEmpty()) "Tag +" else doc.tags.first() + if (doc.tags.size > 1) " +${doc.tags.size - 1}" else "",
+                                fontSize = 14.sp, color = TextSub, maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, Divider, RoundedCornerShape(6.dp))
+                                    .clickable { tagOpen = true }.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     },
@@ -187,14 +203,18 @@ fun DocumentScreen(
                                 selected = if (selected.size == doc.pages.size) emptySet() else doc.pages.indices.toSet()
                             }) { Icon(Icons.Filled.SelectAll, "Pilih semua") }
                         } else {
-                            IconButton(onClick = { rename = true }) { Icon(Icons.Filled.Edit, "Ganti nama") }
-                            IconButton(onClick = { pdfAction = "share" }) { Icon(Icons.Filled.Share, "Bagikan") }
+                            IconButton(onClick = { gridMode = !gridMode }) {
+                                Icon(if (gridMode) Icons.Filled.ViewAgenda else Icons.Filled.GridView, "Tampilan halaman")
+                            }
                             Box {
                                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Lainnya") }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     DropdownMenuItem(text = { Text("Simpan PDF ke perangkat") },
                                         leadingIcon = { Icon(Icons.Filled.Save, null) },
                                         onClick = { menu = false; pdfAction = "save" })
+                                    DropdownMenuItem(text = { Text("Impor gambar") },
+                                        leadingIcon = { Icon(Icons.Filled.PhotoLibrary, null) },
+                                        onClick = { menu = false; gallery() })
                                     DropdownMenuItem(text = { Text("Bagikan sebagai JPG") },
                                         leadingIcon = { Icon(Icons.Filled.Image, null) },
                                         onClick = {
@@ -323,14 +343,35 @@ fun DocumentScreen(
                             }
                         } else {
                             BottomAction(Icons.Filled.AddAPhoto, "Tambah") { addScan() }
-                            BottomAction(Icons.Filled.PhotoLibrary, "Impor") { gallery() }
-                            BottomAction(Icons.Filled.TextFields, "Teks") { openOcr(null) }
-                            BottomAction(Icons.Filled.PictureAsPdf, "PDF") { pdfAction = "share" }
+                            BottomAction(Icons.Filled.Edit, "Edit") { openPage(0) }
+                            BottomAction(Icons.Filled.Share, "Bagikan") { pdfAction = "share" }
+                            BottomAction(Icons.Filled.Description, "Ke Word") { tools.exec(ToolId.TO_WORD, doc.id) }
+                            BottomAction(Icons.Filled.Draw, "Tanda tangani") { tools.exec(ToolId.SIGN, doc.id) }
                         }
                     }
                 }
             }
         ) { pad ->
+          if (!gridMode && !selectMode) {
+            LazyColumn(
+                contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 10.dp),
+                modifier = Modifier.fillMaxSize().background(Color(0xFF1E1F23))
+            ) {
+                itemsIndexed(doc.pages, key = { _, p -> "l_$p" }) { i, p ->
+                    Column(Modifier.fillMaxWidth().clickable { openPage(i) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        AsyncImage(
+                            model = store.pageFile(doc.id, p), contentDescription = "Halaman ${i + 1}",
+                            contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().background(Color.White)
+                        )
+                        val title = doc.titles[p]
+                        Text(
+                            if (title != null) "${i + 1}. $title" else "${i + 1}/${doc.pages.size}",
+                            color = TextSub, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
+          } else
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 contentPadding = PaddingValues(

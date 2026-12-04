@@ -114,10 +114,17 @@ private data class Ink(val points: List<Offset>, val color: Color, val widthFrac
 /** Teks tambahan. pos = kiri-baseline (0..1); sizeFrac = tinggi huruf relatif lebar gambar. */
 private data class TextMark(val text: String, val pos: Offset, val sizeFrac: Float, val color: Color, val bold: Boolean)
 
-private enum class PenKind(val label: String) { PEN("Pena"), HIGHLIGHT("Stabilo"), WHITEOUT("Tip-Ex"), ERASE("Hapus Cerdas") }
+private enum class PenKind(val label: String) { PEN("Pena"), HIGHLIGHT("Stabilo"), WHITEOUT("Tip-Ex"), ERASE("Hapus Cerdas"), MOSAIC("Mosaik") }
 
 private val penColors = listOf(Color.Black, Color(0xFF1546C9), Color(0xFFD32F2F), Color(0xFF2E7D32))
 private val highlightColors = listOf(Color(0xFFFFEB3B), Color(0xFF76FF03), Color(0xFF18FFFF), Color(0xFFFF80AB))
+
+/** Versi kotak-kotak (mosaik) dari gambar, untuk menyamarkan data. */
+private fun pixelate(b: Bitmap): Bitmap {
+    val block = maxOf(6, b.width / 45)
+    val small = Bitmap.createScaledBitmap(b, maxOf(1, b.width / block), maxOf(1, b.height / block), false)
+    return Bitmap.createScaledBitmap(small, b.width, b.height, false)
+}
 
 /** Warna latar di sekitar goresan Hapus Cerdas (diambil dari gambar). */
 private fun eraseFill(bmp: Bitmap, pts: List<Offset>, widthFrac: Float): Int {
@@ -144,6 +151,7 @@ private fun inkPaint(widthPx: Float, ink: Ink) = Paint(Paint.ANTI_ALIAS_FLAG).ap
         PenKind.HIGHLIGHT -> { color = ink.color.copy(alpha = 0.38f).toArgb(); strokeCap = Paint.Cap.SQUARE }
         PenKind.WHITEOUT -> { color = android.graphics.Color.WHITE; strokeCap = Paint.Cap.SQUARE }
         PenKind.ERASE -> { color = ink.fill; strokeCap = Paint.Cap.ROUND }
+        PenKind.MOSAIC -> { color = android.graphics.Color.GRAY; strokeCap = Paint.Cap.ROUND }
     }
 }
 
@@ -230,6 +238,11 @@ fun EditorScreen(
         when (startTool) {
             "sign" -> if (signature != null) showSig = true else if (!sigFile.exists()) padOpen = true else return@LaunchedEffect
             "erase" -> { drawMode = true; penKind = PenKind.ERASE; penWidth = 0.035f }
+            "pen" -> { drawMode = true; penKind = PenKind.PEN; penColor = penColors[0]; penWidth = 0.006f }
+            "mosaic" -> { drawMode = true; penKind = PenKind.MOSAIC; penWidth = 0.05f }
+            "text" -> textDialog = -1
+            "filter" -> tab = 0
+            "adjust" -> tab = 1
         }
         startHandled = true
     }
@@ -237,6 +250,11 @@ fun EditorScreen(
     LaunchedEffect(previewBase, params) {
         val pb = previewBase ?: return@LaunchedEffect
         preview = withContext(Dispatchers.Default) { ImageFilters.render(pb, params) }
+    }
+    var mosaicPreview by remember(pageName) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(preview) {
+        val p = preview ?: return@LaunchedEffect
+        mosaicPreview = withContext(Dispatchers.Default) { pixelate(p) }
     }
 
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_SHORT).show()
@@ -303,12 +321,17 @@ fun EditorScreen(
                     val c = Canvas(r)
                     val W = r.width.toFloat()
                     val H = r.height.toFloat()
+                    val mosaicFull = if (inkList.any { it.kind == PenKind.MOSAIC }) pixelate(r) else null
                     inkList.forEach { inkIn ->
                         val ink = if (inkIn.kind == PenKind.ERASE) inkIn.copy(fill = eraseFill(r, inkIn.points, inkIn.widthFrac)) else inkIn
                         val path = android.graphics.Path()
                         path.moveTo(ink.points[0].x * W, ink.points[0].y * H)
                         for (i in 1 until ink.points.size) path.lineTo(ink.points[i].x * W, ink.points[i].y * H)
-                        c.drawPath(path, inkPaint(ink.widthFrac * W, ink))
+                        val paint = inkPaint(ink.widthFrac * W, ink)
+                        if (ink.kind == PenKind.MOSAIC && mosaicFull != null) {
+                            paint.shader = android.graphics.BitmapShader(mosaicFull, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+                        }
+                        c.drawPath(path, paint)
                     }
                     textList.forEach { t ->
                         c.drawText(t.text, t.pos.x * W, t.pos.y * H, textPaint(t.sizeFrac * W, t.color, t.bold))
@@ -440,6 +463,27 @@ fun EditorScreen(
                                 PenKind.HIGHLIGHT -> ink.color.copy(alpha = 0.38f) to StrokeCap.Square
                                 PenKind.WHITEOUT -> Color.White to StrokeCap.Square
                                 PenKind.ERASE -> (if (ink.fill == 0) Color.White.copy(alpha = 0.6f) else Color(ink.fill)) to StrokeCap.Round
+                                PenKind.MOSAIC -> Color.Gray to StrokeCap.Round
+                            }
+                            if (ink.kind == PenKind.MOSAIC) {
+                                val mp = mosaicPreview
+                                if (mp != null) {
+                                    drawIntoCanvas { cv ->
+                                        val sh = android.graphics.BitmapShader(mp, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+                                        sh.setLocalMatrix(android.graphics.Matrix().apply {
+                                            setRectToRect(RectF(0f, 0f, mp.width.toFloat(), mp.height.toFloat()), r, android.graphics.Matrix.ScaleToFit.FILL)
+                                        })
+                                        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                            style = Paint.Style.STROKE; strokeWidth = ink.widthFrac * r.width()
+                                            strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; shader = sh
+                                        }
+                                        val path = android.graphics.Path()
+                                        path.moveTo(r.left + ink.points[0].x * r.width(), r.top + ink.points[0].y * r.height())
+                                        for (k in 1 until ink.points.size) path.lineTo(r.left + ink.points[k].x * r.width(), r.top + ink.points[k].y * r.height())
+                                        cv.nativeCanvas.drawPath(path, p)
+                                    }
+                                }
+                                return
                             }
                             drawPath(
                                 pathOf(ink.points), col,
@@ -518,6 +562,7 @@ fun EditorScreen(
                                     PenKind.HIGHLIGHT -> 0.025f
                                     PenKind.WHITEOUT -> 0.03f
                                     PenKind.ERASE -> 0.035f
+                                    PenKind.MOSAIC -> 0.05f
                                 }
                             },
                             onColor = { penColor = it },
@@ -689,7 +734,9 @@ private fun PenPanel(
             TextButton(onClick = onDone) { Text("Selesai", color = Brand, fontWeight = FontWeight.Bold) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-            if (kind == PenKind.ERASE) {
+            if (kind == PenKind.MOSAIC) {
+                Text("Usap bagian yang ingin disamarkan (nomor, wajah, data pribadi).", color = Color(0xFF9FB3BA), fontSize = 12.sp)
+            } else if (kind == PenKind.ERASE) {
                 Text("Usap bagian yang ingin dihapus (noda, tulisan, cap). Diisi warna kertas di sekitarnya.", color = Color(0xFF9FB3BA), fontSize = 12.sp)
             } else if (kind != PenKind.WHITEOUT) {
                 (if (kind == PenKind.HIGHLIGHT) highlightColors else penColors).forEach { c ->

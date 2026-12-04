@@ -28,6 +28,15 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.draw.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material.icons.filled.VerticalAlignTop
@@ -124,61 +133,142 @@ fun PdfToolsScreen(nav: Nav, onBack: () -> Unit) {
 
 // ============================ URUTKAN ULANG ============================
 
+/** Urutkan Ulang Halaman: tahan lalu seret untuk memindah; centang untuk memilih (hapus). */
 @Composable
 fun ReorderScreen(docId: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { DocStore.get(context) }
-    val docs by store.docs.collectAsState()
-    val doc = docs.firstOrNull { it.id == docId }
+    val doc = remember { store.get(docId) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(doc == null) { if (doc == null) onBack() }
-    if (doc == null) return
+    if (doc == null) { LaunchedEffect(Unit) { onBack() }; return }
+    var pages by remember { mutableStateOf(doc.pages) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+
+    fun save() {
+        scope.launch {
+            store.setPageOrder(doc.id, pages)
+            onBack()
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(Bg)) {
-        SimpleTopBar("Urutkan Ulang Halaman", onBack)
-        Text(
-            "Gunakan panah untuk memindah halaman. Perubahan langsung tersimpan.",
-            color = TextSub, fontSize = 13.sp, modifier = Modifier.padding(16.dp)
-        )
-        LazyColumn(Modifier.weight(1f)) {
-            itemsIndexed(doc.pages, key = { _, p -> p }) { i, p ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp))
-                        .background(CardBg).padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        Row(
+            Modifier.fillMaxWidth().background(Header).statusBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (selected.isEmpty()) "${pages.size} halaman" else "${selected.size} dipilih",
+                color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (selected.size == pages.size) "Batal Pilih" else "Pilih Semua", color = Brand, fontSize = 17.sp,
+                modifier = Modifier.clickable { selected = if (selected.size == pages.size) emptySet() else pages.toSet() }
+            )
+        }
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Info, null, tint = TextSub, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Tahan dan seret untuk mengurutkan ulang", color = TextSub, fontSize = 15.sp)
+        }
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
+            state = gridState,
+            modifier = Modifier.weight(1f).pointerInput(Unit) {
+                androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress(
+                    onDragStart = { pos ->
+                        val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                            pos.x >= info.offset.x && pos.x <= info.offset.x + info.size.width &&
+                                pos.y >= info.offset.y && pos.y <= info.offset.y + info.size.height
+                        }
+                        dragKey = hit?.key as? String
+                        dragOffset = androidx.compose.ui.geometry.Offset.Zero
+                    },
+                    onDragEnd = { dragKey = null; dragOffset = androidx.compose.ui.geometry.Offset.Zero },
+                    onDragCancel = { dragKey = null; dragOffset = androidx.compose.ui.geometry.Offset.Zero },
+                ) { change, amount ->
+                    val key = dragKey ?: return@detectDragGesturesAfterLongPress
+                    change.consume()
+                    dragOffset += amount
+                    val items = gridState.layoutInfo.visibleItemsInfo
+                    val cur = items.firstOrNull { it.key == key } ?: return@detectDragGesturesAfterLongPress
+                    val cx = cur.offset.x + cur.size.width / 2f + dragOffset.x
+                    val cy = cur.offset.y + cur.size.height / 2f + dragOffset.y
+                    val target = items.firstOrNull { it.key != key &&
+                        cx >= it.offset.x && cx <= it.offset.x + it.size.width &&
+                        cy >= it.offset.y && cy <= it.offset.y + it.size.height }
+                    if (target != null) {
+                        val from = pages.indexOf(key)
+                        val to = pages.indexOf(target.key as String)
+                        if (from >= 0 && to >= 0) {
+                            pages = pages.toMutableList().apply { add(to, removeAt(from)) }
+                            dragOffset += androidx.compose.ui.geometry.Offset(
+                                (cur.offset.x - target.offset.x).toFloat(), (cur.offset.y - target.offset.y).toFloat()
+                            )
+                        }
+                    }
+                    // gulir otomatis di tepi
+                    val vh = gridState.layoutInfo.viewportSize.height
+                    if (change.position.y > vh - 150) scope.launch { gridState.scrollBy(25f) }
+                    else if (change.position.y < 150) scope.launch { gridState.scrollBy(-25f) }
+                }
+            },
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(pages.size, key = { pages[it] }) { i ->
+                val p = pages[i]
+                val dragging = p == dragKey
+                val sel = p in selected
+                Column(
+                    Modifier
+                        .then(if (dragging) Modifier.zIndex(1f).graphicsLayer {
+                            translationX = dragOffset.x; translationY = dragOffset.y; scaleX = 1.05f; scaleY = 1.05f; alpha = 0.9f
+                        } else Modifier)
+                        .clickable { selected = if (sel) selected - p else selected + p },
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("${i + 1}", color = Brand, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.width(36.dp))
-                    AsyncImage(
-                        model = store.pageFile(doc.id, p), contentDescription = null, contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(64.dp, 84.dp).clip(RoundedCornerShape(4.dp)).background(Color.White)
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(0.71f).background(Color.White)
+                            .then(if (sel || dragging) Modifier.border(3.dp, Brand) else Modifier)
+                    ) {
+                        AsyncImage(
+                            model = store.pageFile(doc.id, p), contentDescription = null, contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(10.dp).size(28.dp).clip(RoundedCornerShape(4.dp))
+                                .then(if (sel) Modifier.background(Brand) else Modifier.border(2.dp, Color(0xFFBBBBBB), RoundedCornerShape(4.dp))),
+                            contentAlignment = Alignment.Center
+                        ) { if (sel) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${i + 1}", color = if (sel) Color.White else TextMain, fontSize = 18.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (sel) Brand else Color.Transparent)
+                            .padding(horizontal = 10.dp, vertical = 2.dp)
                     )
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { scope.launch { store.movePage(doc.id, i, 0) } }, enabled = i > 0) {
-                        Icon(Icons.Filled.VerticalAlignTop, "Ke awal", tint = if (i > 0) TextMain else TextSub.copy(alpha = 0.3f))
-                    }
-                    IconButton(onClick = { scope.launch { store.movePage(doc.id, i, i - 1) } }, enabled = i > 0) {
-                        Icon(Icons.Filled.ArrowUpward, "Naik", tint = if (i > 0) TextMain else TextSub.copy(alpha = 0.3f))
-                    }
-                    IconButton(onClick = { scope.launch { store.movePage(doc.id, i, i + 1) } }, enabled = i < doc.pages.lastIndex) {
-                        Icon(Icons.Filled.ArrowDownward, "Turun", tint = if (i < doc.pages.lastIndex) TextMain else TextSub.copy(alpha = 0.3f))
-                    }
-                    IconButton(onClick = { scope.launch { store.movePage(doc.id, i, doc.pages.lastIndex) } }, enabled = i < doc.pages.lastIndex) {
-                        Icon(Icons.Filled.VerticalAlignBottom, "Ke akhir", tint = if (i < doc.pages.lastIndex) TextMain else TextSub.copy(alpha = 0.3f))
-                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = {
-                scope.launch {
-                    val n = doc.pages.size
-                    for (k in 0 until n - 1) store.movePage(doc.id, n - 1, k)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(Header)
+                .navigationBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.Filled.Close, "Batal", tint = TextMain, modifier = Modifier.size(30.dp)) }
+            Text("Urutkan Ulang Halaman", color = TextMain, fontSize = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+            if (selected.isNotEmpty() && selected.size < pages.size) {
+                IconButton(onClick = { pages = pages.filter { it !in selected }; selected = emptySet() }) {
+                    Icon(Icons.Filled.Delete, "Hapus yang dipilih", tint = TextMain)
                 }
-            }, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.SwapVert, null, tint = TextMain); Spacer(Modifier.width(6.dp)); Text("Balik urutan", color = TextMain)
             }
-            Button(onClick = onBack, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Brand)) {
-                Text("Selesai")
-            }
+            IconButton(onClick = { save() }) { Icon(Icons.Filled.Check, "Simpan", tint = TextMain, modifier = Modifier.size(32.dp)) }
         }
     }
 }

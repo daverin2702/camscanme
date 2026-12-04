@@ -29,6 +29,7 @@ data class ScanDoc(
     val tags: List<String> = emptyList(),
     val lockHash: String = "",        // kata sandi dokumen (SHA-256), "" = tidak dikunci
     val deletedAt: Long = 0,          // > 0 = di Sampah
+    val titles: Map<String, String> = emptyMap(),  // judul per halaman (kunci = nama file halaman)
 ) {
     val locked get() = lockHash.isNotEmpty()
 }
@@ -103,6 +104,7 @@ class DocStore private constructor(private val context: Context) {
                     tags = o.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.getString(it) } } ?: emptyList(),
                     lockHash = o.optString("lock", ""),
                     deletedAt = o.optLong("deleted", 0L),
+                    titles = o.optJSONObject("titles")?.let { t -> t.keys().asSequence().associateWith { k -> t.getString(k) } } ?: emptyMap(),
                 )
             }
         } catch (e: Exception) {
@@ -124,6 +126,7 @@ class DocStore private constructor(private val context: Context) {
                 put("tags", JSONArray(d.tags))
                 put("lock", d.lockHash)
                 put("deleted", d.deletedAt)
+                put("titles", JSONObject(d.titles))
             })
         }
         val tmp = File(root, "index.json.tmp")
@@ -289,7 +292,9 @@ class DocStore private constructor(private val context: Context) {
                 if (index in pages.indices) {
                     old = pages[index]
                     pages[index] = name
-                    list[i] = list[i].copy(pages = pages, updated = System.currentTimeMillis())
+                    val t = list[i].titles[old!!]
+                    val titles = if (t != null) list[i].titles - old!! + (name to t) else list[i].titles
+                    list[i] = list[i].copy(pages = pages, titles = titles, updated = System.currentTimeMillis())
                 }
             }
         }
@@ -411,6 +416,30 @@ class DocStore private constructor(private val context: Context) {
     private fun hash(salt: String, pw: String): String {
         val md = java.security.MessageDigest.getInstance("SHA-256")
         return md.digest("$salt:$pw".toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Simpan urutan halaman baru (dan buang halaman yang tidak ada di daftar). */
+    suspend fun setPageOrder(docId: String, pages: List<String>) = withContext(Dispatchers.IO) {
+        ocrFile(docId).delete()
+        var removed = emptyList<String>()
+        update { list ->
+            val i = list.indexOfFirst { it.id == docId }
+            if (i >= 0) {
+                removed = list[i].pages - pages.toSet()
+                list[i] = list[i].copy(pages = pages.filter { it in list[i].pages }, updated = System.currentTimeMillis())
+            }
+        }
+        removed.forEach { pageFile(docId, it).delete() }
+    }
+
+    suspend fun setPageTitle(docId: String, page: String, title: String) = withContext(Dispatchers.IO) {
+        update { list ->
+            val i = list.indexOfFirst { it.id == docId }
+            if (i >= 0) {
+                val t = if (title.isBlank()) list[i].titles - page else list[i].titles + (page to title.trim())
+                list[i] = list[i].copy(titles = t)
+            }
+        }
     }
 
     /** Putar / balik halaman tertentu. */
