@@ -388,7 +388,8 @@ struct CameraScreen: View {
         case .timestamp:
             Task {
                 router.busy = "Menambahkan stempel waktu & lokasi…"
-                let p: GeoStamp.Place? = place ?? (await GeoStamp.shared.place())
+                var p: GeoStamp.Place? = place
+                if p == nil { p = await GeoStamp.shared.place() }
                 let t = [Stamp.date(Date()), Stamp.time(Date())]
                 var info: [String] = []
                 if let p {

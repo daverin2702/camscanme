@@ -117,19 +117,24 @@ struct EditorView: View {
                     replaceBase(out)
                 }
             }
-            if let textEdit {
-                TextMarkDialog(initial: textEdit >= 0 ? texts[textEdit] : nil, onCancel: { self.textEdit = nil }, onDelete: textEdit >= 0 ? {
-                    texts.remove(at: textEdit); self.textEdit = nil
-                } : nil) { t in
-                    if textEdit >= 0 { texts[textEdit].text = t.text; texts[textEdit].sizeFrac = t.sizeFrac; texts[textEdit].color = t.color; texts[textEdit].bold = t.bold }
-                    else { texts.append(t); history.append("text") }
-                    self.textEdit = nil
-                }
-            }
+            if let textEdit { textDialog(textEdit) }
         }
         .toolbar(.hidden, for: .navigationBar)
         .task(id: pageName) { await load() }
         .onChange(of: params) { _ in Task { await renderPreview() } }
+    }
+
+    private func textDialog(_ k: Int) -> some View {
+        var del: (() -> Void)? = nil
+        if k >= 0 { del = { texts.remove(at: k); textEdit = nil } }
+        return TextMarkDialog(initial: k >= 0 ? texts[k] : nil, onCancel: { textEdit = nil }, onDelete: del) { t in
+            if k >= 0 {
+                texts[k].text = t.text; texts[k].sizeFrac = t.sizeFrac; texts[k].color = t.color; texts[k].bold = t.bold
+            } else {
+                texts.append(t); history.append("text")
+            }
+            textEdit = nil
+        }
     }
 
     // MARK: memuat
