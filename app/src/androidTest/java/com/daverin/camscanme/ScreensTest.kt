@@ -76,6 +76,7 @@ class ScreensTest {
         rule.onAllNodesWithText("UJIDOK").onFirst().performClick(); idle()
         rule.onNodeWithText("Edit").performClick(); idle()
         rule.onNodeWithText("Gambar").assertExists()
+        rule.onNodeWithText("Halaman").performClick(); idle()
         rule.onNodeWithText("Gabungkan", substring = true).performClick(); idle()
         rule.onNodeWithText("Gabungkan Beberapa Gambar").assertExists()
     }
@@ -86,6 +87,7 @@ class ScreensTest {
         idle()
         rule.onAllNodesWithText("UJIURUT").onFirst().performClick(); idle()
         rule.onNodeWithText("Edit").performClick(); idle()
+        rule.onNodeWithText("Halaman").performClick(); idle()
         rule.onNodeWithText("Urutkan Ulang", substring = true).performClick(); idle()
         rule.onNodeWithText("Pilih Semua").assertExists()
     }
@@ -96,6 +98,35 @@ class ScreensTest {
         idle()
         rule.onAllNodesWithText("UJIPDF").onFirst().performClick(); idle()
         rule.onNodeWithText("Edit").performClick(); idle()
+        rule.onNodeWithText("Tandai").performClick(); idle()
         rule.onNodeWithText("Kuas").performClick(); idle()
+        rule.onNodeWithText("Pena").assertExists()
+    }
+
+    /** Alat PDF -> pilih dokumen -> alat terbuka. */
+    private fun alatPdfTool(label: String, doc: String, expect: String) {
+        rule.onNodeWithText("Alat PDF").performClick(); idle()
+        rule.onNodeWithText(label).performClick(); idle()
+        rule.onNodeWithText("Pilih PDF dari perangkat").assertExists()
+        rule.onAllNodesWithText(doc).onFirst().performClick(); idle()
+        rule.onAllNodesWithText(expect, substring = true).onFirst().assertExists()
+    }
+
+    @Test fun pdfTandaTangan() { makePdfDoc("PDFA"); idle(); alatPdfTool("Tanda tangani", "PDFA", "tanda tangan") }
+    @Test fun pdfTandaAir() { makePdfDoc("PDFB"); idle(); alatPdfTool("Tambah Tanda Air", "PDFB", "Teks tanda air") }
+    @Test fun pdfUrutkan() { makePdfDoc("PDFC"); idle(); alatPdfTool("Urutkan Ulang Halaman", "PDFC", "Pilih Semua") }
+    @Test fun pdfKompres() { makePdfDoc("PDFD"); idle(); alatPdfTool("Kompres PDF", "PDFD", "Kualitas") }
+    @Test fun pdfProteksi() { makePdfDoc("PDFE"); idle(); alatPdfTool("Proteksi PDF", "PDFE", "Kata sandi") }
+    @Test fun pdfPisah() { makePdfDoc("PDFF"); idle(); alatPdfTool("Pisah Halaman PDF", "PDFF", "dipilih") }
+
+    @Test
+    fun pdfGabung() {
+        makePdfDoc("PDFG1"); makePdfDoc("PDFG2"); idle()
+        rule.onNodeWithText("Alat PDF").performClick(); idle()
+        rule.onNodeWithText("Gabungkan File").performClick(); idle()
+        rule.onAllNodesWithText("PDFG1").onFirst().performClick()
+        rule.onAllNodesWithText("PDFG2").onFirst().performClick(); idle()
+        rule.onNodeWithText("Gabungkan (2)").performClick(); idle()
+        rule.onNodeWithText("Gabungkan").assertExists()
     }
 }

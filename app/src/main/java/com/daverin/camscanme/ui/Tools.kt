@@ -412,6 +412,7 @@ fun rememberToolRunner(nav: Nav): ToolRunner {
             ToolId.IMPORT_FILE -> filePicker.launch(arrayOf("application/pdf", "image/*"))
             ToolId.ALL -> nav.openTab(2)
             ToolId.QR -> nav.openCamera("qr")
+            ToolId.ID_CARD -> nav.openIdCard()
             ToolId.EXTRACT_TEXT -> nav.openCamera("text")
             ToolId.FORMULA, ToolId.SOLVER -> nav.openCamera("formula")
             ToolId.TRANSLATE -> nav.openCamera("translate")
