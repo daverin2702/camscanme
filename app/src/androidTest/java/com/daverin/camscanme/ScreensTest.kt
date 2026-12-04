@@ -22,7 +22,14 @@ import java.io.File
 /** Membuka setiap layar utama untuk memastikan tidak ada yang crash. */
 @RunWith(AndroidJUnit4::class)
 class ScreensTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val perms: androidx.test.rule.GrantPermissionRule = androidx.test.rule.GrantPermissionRule.grant(
+        android.Manifest.permission.CAMERA,
+        android.Manifest.permission.ACCESS_FINE_LOCATION,
+        android.Manifest.permission.ACCESS_COARSE_LOCATION,
+    )
+
+    @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()
 
     private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -167,5 +174,7 @@ class ScreensTest {
         rule.onNodeWithText("Alat").performClick(); idle()
         rule.onNodeWithText("Penerjemahan foto").performClick(); idle()
         rule.onAllNodesWithText("Terjemahan").onFirst().assertExists()
+        Thread.sleep(3000); idle()
+        rule.onAllNodesWithText("Indonesia").onFirst().assertExists()
     }
 }
