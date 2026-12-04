@@ -175,6 +175,7 @@ interface Nav {
     fun openReorder(id: String)
     fun openCount(path: String)
     fun openTab(tab: Int)
+    fun openIdCard()
 }
 
 class ToolRunner(
@@ -408,17 +409,7 @@ fun rememberToolRunner(nav: Nav): ToolRunner {
             ToolId.QR -> GmsBarcodeScanning.getClient(context).startScan()
                 .addOnSuccessListener { qrResult = it.rawValue ?: it.displayValue ?: "" }
                 .addOnFailureListener { toast("Pemindai QR belum siap: ${it.message ?: ""}") }
-            ToolId.ID_CARD -> scanner.launch(2) { uris ->
-                scope.launch {
-                    val doc = work("Membuat halaman kartu ID…") {
-                        val bitmaps = withContext(Dispatchers.IO) { uris.mapNotNull { BitmapUtils.decodeUri(context, it, 1800) } }
-                        if (bitmaps.isEmpty()) error("Gambar tidak terbaca")
-                        val page = withContext(Dispatchers.Default) { BitmapUtils.composeIdCard(bitmaps[0], bitmaps.getOrNull(1)) }
-                        store.createFromBitmaps(listOf(page), store.defaultName("Kartu ID"), "id")
-                    }
-                    doc?.let { nav.openDoc(it.id) }
-                }
-            }
+            ToolId.ID_CARD -> nav.openIdCard()
             ToolId.EXTRACT_TEXT -> scanThen(5, "Teks") { nav.openOcr(it, "text") }
             ToolId.FORMULA, ToolId.SOLVER -> scanThen(1, "Rumus", "math") { nav.openOcr(it, "solve") }
             ToolId.TRANSLATE -> scanThen(5, "Terjemahan") { nav.openOcr(it, "translate") }

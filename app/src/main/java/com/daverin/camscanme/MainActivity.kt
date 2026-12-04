@@ -17,6 +17,7 @@ import com.daverin.camscanme.ui.CamScanTheme
 import com.daverin.camscanme.ui.CountScreen
 import com.daverin.camscanme.ui.DocumentScreen
 import com.daverin.camscanme.ui.EditorScreen
+import com.daverin.camscanme.ui.IdCardScreen
 import com.daverin.camscanme.ui.MainShell
 import com.daverin.camscanme.ui.Nav
 import com.daverin.camscanme.ui.OcrScreen
@@ -32,6 +33,7 @@ sealed class Screen {
     data object PdfTools : Screen()
     data class Reorder(val id: String) : Screen()
     data class Count(val path: String) : Screen()
+    data object IdCard : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -50,6 +52,7 @@ class MainActivity : ComponentActivity() {
         override fun openPdfTools() = push(Screen.PdfTools)
         override fun openReorder(id: String) = push(Screen.Reorder(id))
         override fun openCount(path: String) = push(Screen.Count(path))
+        override fun openIdCard() = push(Screen.IdCard)
         override fun openTab(tab: Int) {
             stack.clear()
             stack.add(Screen.Main(tab))
@@ -87,6 +90,7 @@ class MainActivity : ComponentActivity() {
                     is Screen.Ocr -> OcrScreen(docId = s.id, indices = s.indices, mode = s.mode, onBack = { pop() })
                     is Screen.PdfTools -> PdfToolsScreen(nav = nav, onBack = { pop() })
                     is Screen.Reorder -> ReorderScreen(docId = s.id, onBack = { pop() })
+                    is Screen.IdCard -> IdCardScreen(onBack = { pop() }, onDone = { id -> replaceTop(Screen.Doc(id)) })
                     is Screen.Count -> CountScreen(path = s.path, onBack = { pop() }, onSaved = { id -> replaceTop(Screen.Doc(id)) })
                 }
             }
