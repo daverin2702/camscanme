@@ -84,7 +84,7 @@ fun CollageScreen(docId: String, onBack: () -> Unit, onDone: (String) -> Unit) {
     val store = remember { DocStore.get(context) }
     val scope = rememberCoroutineScope()
     val doc = remember { store.get(docId) }
-    var sources by remember { mutableStateOf(doc?.pages?.map { Src.Page(store.pageFile(docId, it)) as Src } ?: emptyList()) }
+    var sources by remember { mutableStateOf<List<Src>>(doc?.pages?.map { Src.Page(store.pageFile(docId, it)) } ?: emptyList()) }
     var template by remember { mutableStateOf(Collage.Template.R2C1) }
     var paper by remember { mutableStateOf(Collage.Paper.A4) }
     var watermark by remember { mutableStateOf("") }
