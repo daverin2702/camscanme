@@ -245,7 +245,7 @@ struct DocumentView: View {
                 }
                 action("text.viewfinder", "Teks") {
                     guard let f = idx.first else { return }
-                    router.push(.editor(doc.id, f, "ocr"))
+                    _ = f; router.push(.ocr(doc.id, .text))
                 }
                 action("rotate.right", "Putar") {
                     Task { await store.transformPages(doc.id, idx) { ImageUtils.rotate($0, degrees: 90) } }
