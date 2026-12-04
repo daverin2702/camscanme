@@ -181,15 +181,20 @@ enum Translator {
         lock.lock(); let cached = cache[key]; lock.unlock()
         if let cached { return (cached, .apple) }
         var errors: [String] = []
+        // 1) Apple di perangkat (paket bahasa sudah terpasang)  2) MyMemory online  3) Apple + unduh paket bahasa
         if let r = await TranslationHost.shared.translate(text, from: src, to: to) {
             lock.lock(); cache[key] = r; lock.unlock()
             return (r, .apple)
-        } else { errors.append("Apple Translation tidak tersedia") }
+        }
         do {
             let r = try await myMemory(text, from: src, to: to)
             lock.lock(); cache[key] = r; lock.unlock()
             return (r, .mymemory)
         } catch { errors.append(error.localizedDescription) }
+        if let r = await TranslationHost.shared.translate(text, from: src, to: to, allowDownload: true) {
+            lock.lock(); cache[key] = r; lock.unlock()
+            return (r, .apple)
+        } else { errors.append("Paket bahasa Apple belum diunduh") }
         throw ToolError(errors.joined(separator: "; "))
     }
 }

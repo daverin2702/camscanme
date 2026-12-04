@@ -17,15 +17,23 @@ final class TranslationHost: ObservableObject {
 
     func attach() { hostAttached = true }
 
-    func translate(_ text: String, from: String, to: String) async -> String? {
+    /// allowDownload=false: hanya dipakai bila paket bahasa sudah terpasang (tanpa dialog unduh).
+    func translate(_ text: String, from: String, to: String, allowDownload: Bool = false) async -> String? {
         guard #available(iOS 18.0, *), hostAttached else { return nil }
+        #if canImport(Translation)
+        let st = await LanguageAvailability().status(from: Locale.Language(identifier: from), to: Locale.Language(identifier: to))
+        if st == .unsupported { return nil }
+        if st != .installed && !allowDownload { return nil }
+        #else
+        return nil
+        #endif
         while job != nil { try? await Task.sleep(nanoseconds: 100_000_000) }
         return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
             job = Job(text: text, from: from, to: to, cont: c)
             trigger = UUID()
             let mine = trigger
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 90_000_000_000)
+                try? await Task.sleep(nanoseconds: allowDownload ? 120_000_000_000 : 20_000_000_000)
                 if self.trigger == mine, self.job != nil { self.complete(nil) }
             }
         }

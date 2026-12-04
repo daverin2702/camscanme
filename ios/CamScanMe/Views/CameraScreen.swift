@@ -133,6 +133,7 @@ struct CameraScreen: View {
     @State private var frozen: UIImage?
     @State private var dst = "id"
     @State private var liveStatus = ""
+    @State private var memo: [String: String] = [:]   // "dst|teks" -> terjemahan (hemat kuota)
     @State private var showAbout = false
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -439,8 +440,8 @@ struct CameraScreen: View {
     }
 
     private func translateLines(_ found: [(CGRect, String)]) async {
-        let prev = Dictionary(lines.map { ($0.text, $0.translated) }, uniquingKeysWith: { a, _ in a })
-        var out = found.map { f in LiveLine(box: f.0, text: f.1, translated: prev[f.1] ?? "") }
+        let lang = dst
+        var out = found.map { f in LiveLine(box: f.0, text: f.1, translated: memo["\(lang)|\(f.1)"] ?? "") }
         lines = out
         let todo = out.indices.filter { out[$0].translated.isEmpty }
         guard !todo.isEmpty else { return }
@@ -456,6 +457,7 @@ struct CameraScreen: View {
                 }
             }
             liveStatus = e == .none ? "Bahasa sama" : e.rawValue
+            for i in todo where !out[i].translated.isEmpty { memo["\(lang)|\(out[i].text)"] = out[i].translated }
         } catch {
             liveStatus = "Gagal menerjemahkan (cek internet)"
         }

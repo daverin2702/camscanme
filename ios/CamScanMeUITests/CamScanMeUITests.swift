@@ -64,6 +64,16 @@ final class CamScanMeUITests: XCTestCase {
 
     private func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
+    private func waitGone(_ e: XCUIElement, _ t: TimeInterval = 15) {
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: e)
+        waitForExpectations(timeout: t)
+    }
+
+    /// Ketuk lewat koordinat (untuk Menu SwiftUI yang kadang tak bisa "scroll to visible").
+    private func press(_ e: XCUIElement) {
+        e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
     func testEditFilterCropSign() {
         openSample()
         el("page_0").tap()
@@ -81,7 +91,7 @@ final class CamScanMeUITests: XCTestCase {
         sleep(2)
         shot("crop")
         el("crop_apply").tap()
-        sleep(1)
+        waitGone(el("crop_apply"))
         el("edit_Teks").tap()
         XCTAssertTrue(el("mark_text").waitForExistence(timeout: 5))
         el("mark_text").tap()
@@ -96,6 +106,8 @@ final class CamScanMeUITests: XCTestCase {
         openSample()
         el("page_0").tap()
         XCTAssertTrue(el("ptool_reorder").waitForExistence(timeout: 5))
+        el("psec_Halaman").tap()
+        sleep(1)
         el("ptool_reorder").tap()
         XCTAssertTrue(el("reorder_save").waitForExistence(timeout: 5))
         shot("reorder")
@@ -111,7 +123,8 @@ final class CamScanMeUITests: XCTestCase {
 
     func testOcrAndTranslate() {
         openSample()
-        el("doc_more").tap()
+        XCTAssertTrue(el("doc_more").waitForExistence(timeout: 5))
+        press(el("doc_more"))
         app.buttons["Ekstrak teks (OCR)"].tap()
         let tv = el("ocr_text")
         XCTAssertTrue(tv.waitForExistence(timeout: 30))

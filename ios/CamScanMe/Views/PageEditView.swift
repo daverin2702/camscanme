@@ -110,6 +110,7 @@ struct PageEditView: View {
                                 }
                                 .padding(.horizontal, 12)
                             }
+                            .accessibilityIdentifier("psec_\(sectionNames[s])")
                         }
                     }
                     .padding(.leading, 10).padding(.top, 12)
@@ -130,7 +131,6 @@ struct PageEditView: View {
                                 }
                                 .id(t.key)
                                 .accessibilityIdentifier("ptool_\(t.key)")
-                                .onAppear { section = t.section }
                             }
                         }
                     }
