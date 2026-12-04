@@ -686,12 +686,10 @@ val toolSections = listOf(
         ToolId.TRANSLATE, ToolId.BOOK, ToolId.SLIDE, ToolId.WHITEBOARD, ToolId.TIMESTAMP,
     )),
     ToolSection("Impor", listOf(ToolId.IMPORT_IMAGE, ToolId.IMPORT_FILE)),
-    ToolSection("Konversi", listOf(ToolId.TO_WORD, ToolId.TO_EXCEL, ToolId.TO_PPT, ToolId.PDF_TO_IMG, ToolId.PDF_TO_LONG)),
     ToolSection("Edit", listOf(
         ToolId.SIGN, ToolId.WATERMARK, ToolId.SMART_ERASE, ToolId.REMOVE_MARKS, ToolId.RESTORE_PHOTO,
         ToolId.MERGE, ToolId.SPLIT, ToolId.REORDER, ToolId.LOCK, ToolId.COMPRESS,
     )),
-    ToolSection("Utilitas", listOf(ToolId.SOLVER, ToolId.COUNT, ToolId.PRINT, ToolId.QR)),
 )
 
 @Composable

@@ -100,12 +100,7 @@ fun PdfToolsScreen(nav: Nav, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Bg)) {
         SimpleTopBar("Alat PDF", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            Text("Konversi PDF", color = TextMain, fontSize = 22.sp, modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 12.dp))
-            ToolGrid(
-                listOf(ToolId.TO_WORD, ToolId.TO_EXCEL, ToolId.TO_PPT, ToolId.PDF_TO_IMG, ToolId.PDF_TO_LONG),
-                { tools(it) }
-            )
-            Text("Edit", color = TextMain, fontSize = 22.sp, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 12.dp))
+            Text("Edit", color = TextMain, fontSize = 22.sp, modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 12.dp))
             ToolGrid(
                 listOf(ToolId.SIGN, ToolId.WATERMARK, ToolId.COMPRESS, ToolId.MERGE, ToolId.SPLIT, ToolId.REORDER, ToolId.LOCK),
                 { tools(it) },
