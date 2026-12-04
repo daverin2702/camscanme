@@ -22,6 +22,19 @@ object IdPhoto {
         S2x3("2 × 3", 20f, 30f),
         S3x4("3 × 4", 30f, 40f),
         S4x6("4 × 6", 40f, 60f),
+        PASPOR_ID("Paspor RI 4 × 6", 40f, 60f),
+        VISA_US("Visa AS 5 × 5", 51f, 51f),
+        SCHENGEN("Schengen/Eropa 3,5 × 4,5", 35f, 45f),
+        UK("Inggris 3,5 × 4,5", 35f, 45f),
+        JAPAN("Jepang 3,5 × 4,5", 35f, 45f),
+        KOREA("Korea 3,5 × 4,5", 35f, 45f),
+        AUSTRALIA("Australia 3,5 × 4,5", 35f, 45f),
+        CHINA("Tiongkok 3,3 × 4,8", 33f, 48f),
+        MALAYSIA("Malaysia 3,5 × 5", 35f, 50f),
+        SINGAPORE("Singapura 3,5 × 4,5", 35f, 45f),
+        SAUDI("Arab Saudi/Umrah 4 × 6", 40f, 60f),
+        CANADA("Kanada 5 × 7", 50f, 70f),
+        INDIA("India 5,1 × 5,1", 51f, 51f),
     }
 
     enum class Bg(val label: String, val color: Int?) {

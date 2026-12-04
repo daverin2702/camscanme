@@ -89,6 +89,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.ui.text.style.TextAlign
+import com.daverin.camscanme.data.SearchIndex
 import coil.compose.AsyncImage
 import com.daverin.camscanme.data.DocStore
 import com.daverin.camscanme.data.Prefs
@@ -114,6 +126,8 @@ fun MainShell(tab: Int, onTab: (Int) -> Unit, nav: Nav) {
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var moveSel by remember { mutableStateOf(false) }
+    var tagSel by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(Bg)) {
         Box(Modifier.weight(1f)) {
@@ -144,6 +158,8 @@ fun MainShell(tab: Int, onTab: (Int) -> Unit, nav: Nav) {
                         d?.let { nav.openDoc(it.id) }
                     }
                 }) { Icon(Icons.Filled.Layers, "Gabungkan", tint = TextMain) }
+                IconButton(onClick = { moveSel = true }) { Icon(Icons.Filled.DriveFileMove, "Pindahkan", tint = TextMain) }
+                IconButton(onClick = { tagSel = true }) { Icon(Icons.Filled.Label, "Tag", tint = TextMain) }
                 IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Hapus", tint = TextMain) }
             }
         }
@@ -163,8 +179,26 @@ fun MainShell(tab: Int, onTab: (Int) -> Unit, nav: Nav) {
             }
         }
     }
+    if (moveSel) {
+        FolderPickerDialog(onDismiss = { moveSel = false }) { fid ->
+            moveSel = false
+            val ids = selected
+            selected = emptySet()
+            scope.launch { store.moveToFolder(ids, fid) }
+            Toast.makeText(context, "${ids.size} dokumen dipindahkan", Toast.LENGTH_SHORT).show()
+        }
+    }
+    if (tagSel) {
+        val first = store.get(selected.firstOrNull() ?: "")
+        TagDialog(first?.tags ?: emptyList(), onDismiss = { tagSel = false }) { tags ->
+            tagSel = false
+            val ids = selected
+            selected = emptySet()
+            scope.launch { store.setTags(ids, tags) }
+        }
+    }
     if (confirmDelete) {
-        ConfirmDialog("Hapus dokumen", "Hapus ${selected.size} dokumen?", onDismiss = { confirmDelete = false }) {
+        ConfirmDialog("Hapus dokumen", "Pindahkan ${selected.size} dokumen ke Sampah? Bisa dipulihkan selama 30 hari.", confirm = "Hapus", onDismiss = { confirmDelete = false }) {
             confirmDelete = false
             val ids = selected
             selected = emptySet()
@@ -209,8 +243,10 @@ private fun HomeTab(nav: Nav, tools: ToolRunner, selected: Set<String>, onSelect
     val store = remember { DocStore.get(context) }
     val docs by store.docs.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
+    val texts by SearchIndex.texts.collectAsState()
+    val snippets = HashMap<String, String?>()
     val shown = if (query.isBlank()) docs.sortedByDescending { it.updated }.take(20)
-    else docs.filter { it.name.contains(query, true) }
+    else docs.filter { d -> SearchIndex.match(d, query).also { if (it.second != null) snippets[d.id] = it.second }.first }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().background(Bg)) {
@@ -269,6 +305,7 @@ private fun HomeTab(nav: Nav, tools: ToolRunner, selected: Set<String>, onSelect
                     store, d, d.id in selected,
                     onClick = { if (selected.isNotEmpty()) onSelect(toggle(selected, d.id)) else nav.openDoc(d.id) },
                     onCheck = { onSelect(toggle(selected, d.id)) },
+                    snippet = snippets[d.id],
                 )
                 if (i == 0 && selected.isEmpty() && query.isBlank()) {
                     Row(
@@ -311,8 +348,10 @@ private fun QuickButton(label: String, modifier: Modifier, sparkle: Boolean = fa
 
 @Composable
 fun DocThumb(store: DocStore, doc: ScanDoc, modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(3.dp)).background(Color.White)) {
-        doc.pages.firstOrNull()?.let {
+    Box(modifier.clip(RoundedCornerShape(3.dp)).background(if (doc.locked) CardBg else Color.White)) {
+        if (doc.locked) {
+            Icon(Icons.Filled.Lock, "Terkunci", tint = TextSub, modifier = Modifier.align(Alignment.Center).size(30.dp))
+        } else doc.pages.firstOrNull()?.let {
             AsyncImage(
                 model = store.pageFile(doc.id, it), contentDescription = null,
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
@@ -329,7 +368,7 @@ fun DocThumb(store: DocStore, doc: ScanDoc, modifier: Modifier) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun DocRow(store: DocStore, doc: ScanDoc, checked: Boolean, onClick: () -> Unit, onCheck: () -> Unit) {
+fun DocRow(store: DocStore, doc: ScanDoc, checked: Boolean, onClick: () -> Unit, onCheck: () -> Unit, snippet: String? = null) {
     Row(
         Modifier.fillMaxWidth()
             .background(if (checked) BrandLight else Color.Transparent)
@@ -342,6 +381,18 @@ fun DocRow(store: DocStore, doc: ScanDoc, checked: Boolean, onClick: () -> Unit,
         Column(Modifier.weight(1f)) {
             Text(doc.name, color = TextMain, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
+            if (snippet != null) {
+                Text(snippet, color = Brand, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+            }
+            if (doc.tags.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+                    doc.tags.take(3).forEach { t ->
+                        Text(t, color = Brand, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                            .background(BrandLight).padding(horizontal = 6.dp, vertical = 1.dp))
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatDate(doc.updated), color = TextSub, fontSize = 14.sp)
                 if (doc.pages.size > 1) {
@@ -364,16 +415,46 @@ fun DocRow(store: DocStore, doc: ScanDoc, checked: Boolean, onClick: () -> Unit,
 
 private enum class FileSort(val label: String) { NEWEST("Terbaru"), OLDEST("Terlama"), NAME("Nama A-Z"), PAGES("Jumlah halaman") }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FilesTab(nav: Nav, selected: Set<String>, onSelect: (Set<String>) -> Unit) {
     val context = LocalContext.current
     val store = remember { DocStore.get(context) }
     val docs by store.docs.collectAsState()
+    val trash by store.trash.collectAsState()
+    val folders by store.folders.collectAsState()
+    val texts by SearchIndex.texts.collectAsState()
+    val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(FileSort.NEWEST) }
     var grid by rememberSaveable { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
-    val shown = docs.filter { query.isBlank() || it.name.contains(query, true) }.let { l ->
+    var folderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var tagFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var showTrash by rememberSaveable { mutableStateOf(false) }
+    var newFolder by remember { mutableStateOf(false) }
+    var folderMenu by remember { mutableStateOf<String?>(null) }
+    var renameFolder by remember { mutableStateOf<com.daverin.camscanme.data.Folder?>(null) }
+    var lockFolder by remember { mutableStateOf<com.daverin.camscanme.data.Folder?>(null) }
+    var unlockFolder by remember { mutableStateOf<com.daverin.camscanme.data.Folder?>(null) }
+    var confirmEmpty by remember { mutableStateOf(false) }
+    var removingLock by remember { mutableStateOf(false) }
+    val currentFolder = folders.firstOrNull { it.id == folderId }
+
+    if (folderId != null && currentFolder == null) folderId = null
+    androidx.activity.compose.BackHandler(enabled = folderId != null || showTrash) {
+        if (showTrash) showTrash = false else folderId = null
+    }
+
+    val searching = query.isNotBlank()
+    val snippets = HashMap<String, String?>()
+    val shown = docs.filter { d ->
+        val okTag = tagFilter == null || tagFilter in d.tags
+        val okFolder = searching || tagFilter != null || d.folder == (folderId ?: "")
+        val m = if (searching) SearchIndex.match(d, query) else (true to null)
+        if (m.second != null) snippets[d.id] = m.second
+        okTag && okFolder && m.first
+    }.let { l ->
         when (sort) {
             FileSort.NEWEST -> l.sortedByDescending { it.updated }
             FileSort.OLDEST -> l.sortedBy { it.updated }
@@ -381,64 +462,216 @@ private fun FilesTab(nav: Nav, selected: Set<String>, onSelect: (Set<String>) ->
             FileSort.PAGES -> l.sortedByDescending { it.pages.size }
         }
     }
+    val usedTags = docs.flatMap { it.tags }.distinct()
+
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().background(Header).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("File", color = TextMain, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Box {
-                    IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Urutkan", tint = TextMain) }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        FileSort.entries.forEach { s ->
-                            DropdownMenuItem(text = { Text(s.label + if (s == sort) "  ✓" else "") }, onClick = { sort = s; sortMenu = false })
+                if (folderId != null || showTrash) {
+                    IconButton(onClick = { if (showTrash) showTrash = false else folderId = null }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = TextMain)
+                    }
+                }
+                Text(
+                    when {
+                        showTrash -> "Sampah"
+                        currentFolder != null -> currentFolder.name
+                        else -> "File"
+                    },
+                    color = TextMain, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                )
+                if (!showTrash) {
+                    if (folderId == null) IconButton(onClick = { newFolder = true }) {
+                        Icon(Icons.Filled.CreateNewFolder, "Folder baru", tint = TextMain)
+                    }
+                    Box {
+                        IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Urutkan", tint = TextMain) }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            FileSort.entries.forEach { s ->
+                                DropdownMenuItem(text = { Text(s.label + if (s == sort) "  ✓" else "") }, onClick = { sort = s; sortMenu = false })
+                            }
+                        }
+                    }
+                    IconButton(onClick = { grid = !grid }) {
+                        Icon(if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView, "Tampilan", tint = TextMain)
+                    }
+                } else if (trash.isNotEmpty()) {
+                    TextButton(onClick = { confirmEmpty = true }) { Text("Kosongkan", color = Color(0xFFFF7961)) }
+                }
+            }
+            if (!showTrash) {
+                SearchField(query, { query = it }, Modifier.fillMaxWidth(), "Cari nama, tag, atau isi teks")
+                if (usedTags.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        (listOf<String?>(null) + usedTags).forEach { t ->
+                            val on = tagFilter == t
+                            Text(
+                                t ?: "Semua", color = if (on) Color.White else TextMain, fontSize = 14.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Brand else CardBg)
+                                    .clickable { tagFilter = t }.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
                         }
                     }
                 }
-                IconButton(onClick = { grid = !grid }) {
-                    Icon(if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView, "Tampilan", tint = TextMain)
-                }
+            } else {
+                Text("Dokumen di Sampah dihapus permanen setelah 30 hari.", color = TextSub, fontSize = 13.sp)
             }
-            SearchField(query, { query = it }, Modifier.fillMaxWidth(), "Cari dokumen")
-            Text("${shown.size} dokumen", color = TextSub, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         }
-        if (shown.isEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(top = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Filled.Description, null, tint = TextSub, modifier = Modifier.size(64.dp))
-                Text("Belum ada dokumen", color = TextSub)
-            }
-        } else if (grid) {
-            LazyVerticalGrid(
-                GridCells.Fixed(3), contentPadding = PaddingValues(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                items(shown, key = { it.id }) { d ->
-                    val checked = d.id in selected
-                    Column(Modifier.clickable {
-                        if (selected.isNotEmpty()) onSelect(toggle(selected, d.id)) else nav.openDoc(d.id)
-                    }) {
-                        Box {
-                            DocThumb(store, d, Modifier.fillMaxWidth().aspectRatio(0.75f))
-                            Box(
-                                Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp).clip(RoundedCornerShape(4.dp))
-                                    .background(if (checked) Brand else Color(0x66000000))
-                                    .clickable { onSelect(toggle(selected, d.id)) },
-                                contentAlignment = Alignment.Center
-                            ) { if (checked) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+
+        if (showTrash) {
+            LazyColumn {
+                if (trash.isEmpty()) item {
+                    Text("Sampah kosong", color = TextSub, modifier = Modifier.fillMaxWidth().padding(40.dp), textAlign = TextAlign.Center)
+                }
+                items(trash, key = { it.id }) { d ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DocThumb(store, d, Modifier.size(60.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(d.name, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val days = 30 - ((System.currentTimeMillis() - d.deletedAt) / 86_400_000L).toInt()
+                            Text("Dihapus permanen dalam $days hari", color = TextSub, fontSize = 12.sp)
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(d.name, color = TextMain, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = { scope.launch { store.restoreDocs(listOf(d.id)) } }) { Text("Pulihkan", color = Brand) }
+                        IconButton(onClick = { scope.launch { store.purgeDocs(listOf(d.id)) } }) {
+                            Icon(Icons.Filled.DeleteForever, "Hapus permanen", tint = Color(0xFFFF7961))
+                        }
                     }
                 }
             }
         } else {
-            LazyColumn {
-                items(shown, key = { it.id }) { d ->
-                    DocRow(
-                        store, d, d.id in selected,
-                        onClick = { if (selected.isNotEmpty()) onSelect(toggle(selected, d.id)) else nav.openDoc(d.id) },
-                        onCheck = { onSelect(toggle(selected, d.id)) },
-                    )
+            LazyColumn(Modifier.fillMaxSize()) {
+                // folder (hanya di akar, tanpa cari/tag)
+                if (folderId == null && !searching && tagFilter == null) {
+                    items(folders, key = { "f_" + it.id }) { f ->
+                        val count = docs.count { it.folder == f.id }
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                if (f.locked && f.id !in Unlocked.folders) { removingLock = false; unlockFolder = f } else folderId = f.id
+                            }.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.Folder, null, tint = Color(0xFFF5B942), modifier = Modifier.size(56.dp))
+                                if (f.locked) Icon(Icons.Filled.Lock, null, tint = Color(0xFF3A2A00), modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, color = TextMain, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("$count dokumen", color = TextSub, fontSize = 13.sp)
+                            }
+                            Box {
+                                IconButton(onClick = { folderMenu = f.id }) { Icon(Icons.Filled.MoreVert, "Menu folder", tint = TextSub) }
+                                DropdownMenu(expanded = folderMenu == f.id, onDismissRequest = { folderMenu = null }) {
+                                    DropdownMenuItem(text = { Text("Ganti nama") }, onClick = { folderMenu = null; renameFolder = f })
+                                    DropdownMenuItem(
+                                        text = { Text(if (f.locked) "Buka kunci folder" else "Kunci folder") },
+                                        onClick = {
+                                            folderMenu = null
+                                            if (f.locked) { removingLock = true; unlockFolder = f } else lockFolder = f
+                                        }
+                                    )
+                                    DropdownMenuItem(text = { Text("Hapus folder (isi tetap ada)") }, onClick = {
+                                        folderMenu = null; scope.launch { store.deleteFolder(f.id) }
+                                    })
+                                }
+                            }
+                        }
+                    }
                 }
+                if (shown.isEmpty()) item {
+                    Column(Modifier.fillMaxWidth().padding(top = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.Description, null, tint = TextSub, modifier = Modifier.size(64.dp))
+                        Text(if (searching) "Tidak ditemukan" else "Belum ada dokumen", color = TextSub)
+                    }
+                }
+                if (grid) {
+                    items(shown.chunked(3), key = { r -> "r_" + r.first().id }) { row ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { d ->
+                                val checked = d.id in selected
+                                Column(Modifier.weight(1f).combinedClickable(
+                                    onClick = { if (selected.isNotEmpty()) onSelect(toggle(selected, d.id)) else nav.openDoc(d.id) },
+                                    onLongClick = { onSelect(toggle(selected, d.id)) }
+                                )) {
+                                    Box {
+                                        DocThumb(store, d, Modifier.fillMaxWidth().aspectRatio(0.75f))
+                                        if (checked) Box(
+                                            Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp).clip(RoundedCornerShape(4.dp)).background(Brand),
+                                            contentAlignment = Alignment.Center
+                                        ) { Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(d.name, color = TextMain, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                } else {
+                    items(shown, key = { it.id }) { d ->
+                        DocRow(
+                            store, d, d.id in selected,
+                            onClick = { if (selected.isNotEmpty()) onSelect(toggle(selected, d.id)) else nav.openDoc(d.id) },
+                            onCheck = { onSelect(toggle(selected, d.id)) },
+                            snippet = snippets[d.id],
+                        )
+                    }
+                }
+                if (folderId == null && !searching && tagFilter == null) item {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { showTrash = true }.padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Delete, null, tint = TextSub)
+                        Spacer(Modifier.width(14.dp))
+                        Text("Sampah", color = TextMain, modifier = Modifier.weight(1f))
+                        Text("${trash.size}", color = TextSub)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextSub)
+                    }
+                }
+                item { Spacer(Modifier.height(80.dp)) }
             }
+        }
+    }
+
+    if (newFolder) {
+        TextInputDialog("Folder baru", "", confirm = "Buat", label = "Nama folder", onDismiss = { newFolder = false }) { n ->
+            newFolder = false; scope.launch { store.createFolder(n) }
+        }
+    }
+    renameFolder?.let { f ->
+        TextInputDialog("Ganti nama folder", f.name, onDismiss = { renameFolder = null }) { n ->
+            renameFolder = null; scope.launch { store.renameFolder(f.id, n) }
+        }
+    }
+    lockFolder?.let { f ->
+        PasswordDialog(
+            onDismiss = { lockFolder = null }, title = "Kunci folder \"${f.name}\"",
+            note = "Kata sandi diminta setiap membuka folder ini.", confirm = "Kunci"
+        ) { pw -> lockFolder = null; scope.launch { store.setFolderLock(f.id, pw) } }
+    }
+    unlockFolder?.let { f ->
+        val removing = removingLock
+        val real = folders.firstOrNull { it.id == f.id } ?: return@let
+        UnlockDialog(
+            if (removing) "Hapus kunci \"${real.name}\"" else "Folder \"${real.name}\" terkunci",
+            onDismiss = { unlockFolder = null },
+            check = { store.checkFolderLock(real, it) },
+        ) {
+            unlockFolder = null
+            Unlocked.folders += real.id
+            if (removing) scope.launch { store.setFolderLock(real.id, null) } else folderId = real.id
+        }
+    }
+    if (confirmEmpty) {
+        ConfirmDialog("Kosongkan Sampah", "Hapus permanen ${trash.size} dokumen?", onDismiss = { confirmEmpty = false }) {
+            confirmEmpty = false
+            scope.launch { store.purgeDocs(trash.map { it.id }) }
         }
     }
 }
@@ -582,6 +815,7 @@ private fun MeTab() {
     var sizeMenu by remember { mutableStateOf(false) }
     var qualMenu by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var ocrIndex by remember { mutableStateOf(SearchIndex.enabled(context)) }
     val totalBytes = remember(docs) { docs.sumOf { store.totalSizeBytes(it) } }
     val totalPages = docs.sumOf { it.pages.size }
 
@@ -641,6 +875,20 @@ private fun MeTab() {
             SettingRow("Nomor halaman", if (pdf.pageNumbers) "Ya" else "Tidak") {
                 pdf = pdf.copy(pageNumbers = !pdf.pageNumbers); Prefs.savePdfDefaults(context, pdf)
             }
+        }
+        item { SectionLabel("Pencarian") }
+        item {
+            SettingRow("Cari isi teks dokumen (indeks OCR)", if (ocrIndex) "Aktif" else "Mati") {
+                ocrIndex = !ocrIndex; SearchIndex.setEnabled(context, ocrIndex)
+            }
+        }
+        item {
+            val prog by SearchIndex.progress.collectAsState()
+            val texts by SearchIndex.texts.collectAsState()
+            Text(
+                prog ?: "${texts.size} dari ${docs.size} dokumen sudah terindeks",
+                color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp)
+            )
         }
         item { SectionLabel("Umum") }
         item { SettingRow("Awalan nama dokumen", prefix) { prefixDialog = true } }

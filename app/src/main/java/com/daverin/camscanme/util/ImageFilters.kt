@@ -30,12 +30,18 @@ data class EditParams(
     val brightness: Float = 0f,   // -100..100
     val contrast: Float = 1f,     // 0.5..2
     val watermark: String = "",
+    val flipH: Boolean = false,
+    val flipV: Boolean = false,
 )
 
 object ImageFilters {
 
     fun render(src: Bitmap, p: EditParams): Bitmap {
         var bmp = BitmapUtils.rotate(src, p.rotation)
+        if (p.flipH || p.flipV) {
+            val m = android.graphics.Matrix().apply { postScale(if (p.flipH) -1f else 1f, if (p.flipV) -1f else 1f) }
+            bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        }
         bmp = applyFilter(bmp, p.filter)
         if (p.brightness != 0f || p.contrast != 1f) bmp = adjust(bmp, p.brightness, p.contrast)
         if (p.watermark.isNotBlank()) bmp = watermark(bmp, p.watermark)

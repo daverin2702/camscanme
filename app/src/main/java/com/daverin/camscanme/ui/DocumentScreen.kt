@@ -36,6 +36,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.RotateRight
+import com.daverin.camscanme.util.BitmapUtils
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -111,6 +117,20 @@ fun DocumentScreen(
 
     LaunchedEffect(doc == null) { if (doc == null) onBack() }
     if (doc == null) return
+    var unlocked by remember(doc.id) { mutableStateOf(!doc.locked || doc.id in Unlocked.docs) }
+    if (!unlocked) {
+        Box(Modifier.fillMaxSize().background(Bg))
+        UnlockDialog(
+            "Dokumen \"${doc.name}\" terkunci",
+            onDismiss = onBack,
+            check = { store.checkLock(doc, it) },
+        ) { Unlocked.docs += doc.id; unlocked = true }
+        return
+    }
+    var tagOpen by remember { mutableStateOf(false) }
+    var moveOpen by remember { mutableStateOf(false) }
+    var lockOpen by remember { mutableStateOf(false) }
+    var recrop by remember { mutableStateOf<Int?>(null) }
 
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_SHORT).show()
 
@@ -238,6 +258,19 @@ fun DocumentScreen(
                                             scope.launch { store.duplicate(doc.id)?.let { openDoc(it.id) } }
                                         })
                                     HorizontalDivider()
+                                    DropdownMenuItem(text = { Text("Tag") },
+                                        leadingIcon = { Icon(Icons.Filled.Label, null) },
+                                        onClick = { menu = false; tagOpen = true })
+                                    DropdownMenuItem(text = { Text("Pindahkan ke folder") },
+                                        leadingIcon = { Icon(Icons.Filled.DriveFileMove, null) },
+                                        onClick = { menu = false; moveOpen = true })
+                                    DropdownMenuItem(text = { Text(if (doc.locked) "Hapus kunci dokumen" else "Kunci dokumen") },
+                                        leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                                        onClick = {
+                                            menu = false
+                                            if (doc.locked) scope.launch { store.setLock(doc.id, null); toast("Kunci dihapus") }
+                                            else lockOpen = true
+                                        })
                                     DropdownMenuItem(text = { Text("Hapus dokumen") },
                                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
                                         onClick = { menu = false; confirmDelete = true })
@@ -268,6 +301,14 @@ fun DocumentScreen(
                             }
                             BottomAction(Icons.Filled.TextFields, "Teks") {
                                 if (selected.isNotEmpty()) openOcr(selected.sorted())
+                            }
+                            BottomAction(Icons.Filled.RotateRight, "Putar") {
+                                if (selected.isEmpty()) return@BottomAction
+                                scope.launch {
+                                    busy = "Memutar halaman…"
+                                    store.transformPages(doc.id, selected) { BitmapUtils.rotate(it, 90) }
+                                    busy = null
+                                }
                             }
                             BottomAction(Icons.Filled.ContentCut, "Pisahkan") {
                                 if (selected.isEmpty()) return@BottomAction
@@ -319,13 +360,45 @@ fun DocumentScreen(
                         onRight = { scope.launch { store.movePage(doc.id, i, i + 1) } },
                         onDelete = { deletePages = listOf(i) },
                         onInsertBlank = { scope.launch { store.insertBlankPage(doc.id, i + 1) } },
+                        onRecrop = { recrop = i },
+                        onRotate = { scope.launch { busy = "Memutar…"; store.transformPages(doc.id, listOf(i)) { BitmapUtils.rotate(it, 90) }; busy = null } },
                     )
                 }
+            }
+        }
+        recrop?.let { idx ->
+            val name = doc.pages.getOrNull(idx)
+            if (name != null) {
+                CropFlow(
+                    uris = listOf(android.net.Uri.fromFile(store.pageFile(doc.id, name))),
+                    onCancel = { recrop = null },
+                    onDone = { bmps ->
+                        recrop = null
+                        scope.launch { bmps.firstOrNull()?.let { store.replacePage(doc.id, idx, it) } }
+                    }
+                )
             }
         }
         busy?.let { LoadingOverlay(it) }
     }
 
+    if (tagOpen) {
+        TagDialog(doc.tags, onDismiss = { tagOpen = false }) { t -> tagOpen = false; scope.launch { store.setTags(listOf(doc.id), t) } }
+    }
+    if (moveOpen) {
+        FolderPickerDialog(onDismiss = { moveOpen = false }) { fid ->
+            moveOpen = false; scope.launch { store.moveToFolder(listOf(doc.id), fid); toast("Dipindahkan") }
+        }
+    }
+    if (lockOpen) {
+        PasswordDialog(
+            onDismiss = { lockOpen = false }, title = "Kunci dokumen",
+            note = "Kata sandi diminta setiap membuka dokumen ini di aplikasi.", confirm = "Kunci"
+        ) { pw ->
+            lockOpen = false
+            scope.launch { store.setLock(doc.id, pw); Unlocked.docs += doc.id; toast("Dokumen dikunci") }
+        }
+    }
     if (rename) {
         TextInputDialog("Ganti nama", doc.name, onDismiss = { rename = false }) { n ->
             scope.launch { store.rename(doc.id, n) }
@@ -390,6 +463,8 @@ private fun PageCard(
     onRight: () -> Unit,
     onDelete: () -> Unit,
     onInsertBlank: () -> Unit,
+    onRecrop: () -> Unit,
+    onRotate: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Column {
@@ -440,6 +515,12 @@ private fun PageCard(
                         if (canRight) DropdownMenuItem(text = { Text("Pindah ke belakang") },
                             leadingIcon = { Icon(Icons.Filled.ChevronRight, null) },
                             onClick = { menu = false; onRight() })
+                        DropdownMenuItem(text = { Text("Potong ulang") },
+                            leadingIcon = { Icon(Icons.Filled.Crop, null) },
+                            onClick = { menu = false; onRecrop() })
+                        DropdownMenuItem(text = { Text("Putar 90°") },
+                            leadingIcon = { Icon(Icons.Filled.RotateRight, null) },
+                            onClick = { menu = false; onRotate() })
                         DropdownMenuItem(text = { Text("Sisipkan halaman kosong") },
                             leadingIcon = { Icon(Icons.Filled.NoteAdd, null) },
                             onClick = { menu = false; onInsertBlank() })

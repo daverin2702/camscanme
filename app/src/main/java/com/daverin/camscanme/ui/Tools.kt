@@ -231,8 +231,11 @@ fun rememberToolRunner(nav: Nav): ToolRunner {
     fun prefix() = Prefs.namePrefix(context)
 
     // ---------- aksi pada dokumen yang sudah ada ----------
+    var unlockFor by remember { mutableStateOf<Pair<ToolId, String>?>(null) }
+
     fun onDoc(tool: ToolId, id: String) {
         val doc = store.get(id) ?: return
+        if (doc.locked && doc.id !in Unlocked.docs) { unlockFor = tool to id; return }
         when (tool) {
             ToolId.SIGN -> nav.openEdit(id, 0, "sign")
             ToolId.SMART_ERASE -> nav.openEdit(id, 0, "erase")
@@ -441,6 +444,15 @@ fun rememberToolRunner(nav: Nav): ToolRunner {
 
     // ================= DIALOG =================
     busy?.let { LoadingOverlay(it) }
+
+    unlockFor?.let { (t, id) ->
+        val d = store.get(id)
+        if (d != null) UnlockDialog("Dokumen \"${d.name}\" terkunci", onDismiss = { unlockFor = null }, check = { store.checkLock(d, it) }) {
+            unlockFor = null
+            Unlocked.docs += id
+            onDoc(t, id)
+        }
+    }
 
     photoFor?.let { t ->
         AlertDialog(
@@ -760,7 +772,7 @@ internal fun IdPhotoDialog(src: Bitmap, onDismiss: () -> Unit, onDone: (Bitmap, 
                 }
                 if (maskError) Text("Latar tidak bisa diganti di perangkat ini; memakai latar asli.", color = TextSub, fontSize = 11.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("Ukuran (cm)", color = TextSub, fontSize = 12.sp)
+                Text("Ukuran / negara (cm)", color = TextSub, fontSize = 12.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     IdPhoto.Size.entries.forEach { s ->
                         FilterChip(

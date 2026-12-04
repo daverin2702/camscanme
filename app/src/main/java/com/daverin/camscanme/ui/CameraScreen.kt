@@ -670,7 +670,7 @@ private fun CapturedThumb(uri: Uri) {
 // ===================== POTONG (deteksi tepi + 4 sudut) =====================
 
 @Composable
-private fun CropFlow(uris: List<Uri>, onCancel: () -> Unit, onDone: (List<Bitmap>) -> Unit) {
+internal fun CropFlow(uris: List<Uri>, onCancel: () -> Unit, onDone: (List<Bitmap>) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var index by remember { mutableStateOf(0) }

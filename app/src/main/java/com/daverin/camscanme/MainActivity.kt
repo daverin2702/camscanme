@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.daverin.camscanme.data.SearchIndex.start(this)
         handleShare(intent)
         setContent {
             CamScanTheme {

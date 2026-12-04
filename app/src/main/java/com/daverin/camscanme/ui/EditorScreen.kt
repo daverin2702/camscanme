@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateLeft
 import androidx.compose.material.icons.filled.RotateRight
@@ -584,6 +585,8 @@ fun EditorScreen(
                             ToolButton(Icons.Filled.RotateRight, "Putar kanan") {
                                 params = params.copy(rotation = (params.rotation + 90) % 360); clearOverlays()
                             }
+                            ToolButton(Icons.Filled.Flip, "Balik ↔") { params = params.copy(flipH = !params.flipH); clearOverlays() }
+                            ToolButton(Icons.Filled.Flip, "Balik ↕") { params = params.copy(flipV = !params.flipV); clearOverlays() }
                             ToolButton(Icons.Filled.Edit, "Coret") { drawMode = true }
                             ToolButton(Icons.Filled.Title, "Tambah teks") { textDialog = -1 }
                             ToolButton(Icons.Filled.Draw, "Tanda tangan") {

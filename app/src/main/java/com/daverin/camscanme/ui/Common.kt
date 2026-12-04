@@ -138,14 +138,20 @@ fun TextInputDialog(
 }
 
 @Composable
-fun PasswordDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+fun PasswordDialog(
+    onDismiss: () -> Unit,
+    title: String = "Kunci PDF dengan kata sandi",
+    note: String = "PDF hanya bisa dibuka dengan kata sandi ini. Simpan baik-baik, tidak bisa dipulihkan.",
+    confirm: String = "Kunci",
+    onConfirm: (String) -> Unit,
+) {
     var p1 by remember { mutableStateOf("") }
     var p2 by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CardBg,
-        title = { Text("Kunci PDF dengan kata sandi") },
+        title = { Text(title) },
         text = {
             Column {
                 OutlinedTextField(
@@ -163,7 +169,7 @@ fun PasswordDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
                 )
                 err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
                 Text(
-                    "PDF hanya bisa dibuka dengan kata sandi ini. Simpan baik-baik, tidak bisa dipulihkan.",
+                    note,
                     color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
                 )
             }
@@ -177,7 +183,7 @@ fun PasswordDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
                     else -> null
                 }
                 if (err == null) onConfirm(p1)
-            }) { Text("Kunci", color = Brand) }
+            }) { Text(confirm, color = Brand) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = TextSub) } },
     )

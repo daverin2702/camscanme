@@ -25,7 +25,17 @@ data class ScanDoc(
     val updated: Long,
     val pages: List<String>,
     val tag: String = "",
-)
+    val folder: String = "",          // id folder, "" = di luar folder
+    val tags: List<String> = emptyList(),
+    val lockHash: String = "",        // kata sandi dokumen (SHA-256), "" = tidak dikunci
+    val deletedAt: Long = 0,          // > 0 = di Sampah
+) {
+    val locked get() = lockHash.isNotEmpty()
+}
+
+data class Folder(val id: String, val name: String, val created: Long, val lockHash: String = "") {
+    val locked get() = lockHash.isNotEmpty()
+}
 
 /**
  * Penyimpanan dokumen lokal (offline). Setiap dokumen = folder berisi file JPEG per halaman,
@@ -37,16 +47,38 @@ class DocStore private constructor(private val context: Context) {
     private val indexFile = File(root, "index.json")
     private val mutex = Mutex()
 
+    private val foldersFile = File(root, "folders.json")
+    private var all: List<ScanDoc> = emptyList()
     private val _docs = MutableStateFlow<List<ScanDoc>>(emptyList())
+    /** Dokumen aktif (tidak termasuk Sampah). */
     val docs: StateFlow<List<ScanDoc>> = _docs
+    private val _trash = MutableStateFlow<List<ScanDoc>>(emptyList())
+    val trash: StateFlow<List<ScanDoc>> = _trash
+    private val _folders = MutableStateFlow<List<Folder>>(emptyList())
+    val folders: StateFlow<List<Folder>> = _folders
 
     init {
-        _docs.value = readIndex()
+        publish(readIndex())
+        _folders.value = readFolders()
+        // kosongkan Sampah yang lebih dari 30 hari
+        val limit = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+        val old = all.filter { it.deletedAt in 1 until limit }
+        if (old.isNotEmpty()) {
+            old.forEach { docDir(it.id).deleteRecursively() }
+            writeIndex(all.filter { o -> old.none { it.id == o.id } })
+        }
+    }
+
+    private fun publish(list: List<ScanDoc>) {
+        all = list
+        _docs.value = list.filter { it.deletedAt == 0L }
+        _trash.value = list.filter { it.deletedAt > 0L }.sortedByDescending { it.deletedAt }
     }
 
     fun docDir(id: String) = File(root, id)
     fun pageFile(id: String, page: String) = File(docDir(id), page)
-    fun get(id: String): ScanDoc? = _docs.value.firstOrNull { it.id == id }
+    fun get(id: String): ScanDoc? = all.firstOrNull { it.id == id }
+    fun ocrFile(id: String) = File(docDir(id), "ocr.txt")
 
     fun defaultName(prefix: String = "CamScanMe"): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale("in", "ID"))
@@ -67,6 +99,10 @@ class DocStore private constructor(private val context: Context) {
                     updated = o.getLong("updated"),
                     pages = (0 until p.length()).map { p.getString(it) },
                     tag = o.optString("tag", ""),
+                    folder = o.optString("folder", ""),
+                    tags = o.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.getString(it) } } ?: emptyList(),
+                    lockHash = o.optString("lock", ""),
+                    deletedAt = o.optLong("deleted", 0L),
                 )
             }
         } catch (e: Exception) {
@@ -84,16 +120,20 @@ class DocStore private constructor(private val context: Context) {
                 put("updated", d.updated)
                 put("pages", JSONArray(d.pages))
                 put("tag", d.tag)
+                put("folder", d.folder)
+                put("tags", JSONArray(d.tags))
+                put("lock", d.lockHash)
+                put("deleted", d.deletedAt)
             })
         }
         val tmp = File(root, "index.json.tmp")
         tmp.writeText(arr.toString())
         tmp.renameTo(indexFile)
-        _docs.value = list
+        publish(list)
     }
 
     private suspend fun update(block: (MutableList<ScanDoc>) -> Unit) = mutex.withLock {
-        val list = _docs.value.toMutableList()
+        val list = all.toMutableList()
         block(list)
         writeIndex(list)
     }
@@ -166,6 +206,7 @@ class DocStore private constructor(private val context: Context) {
 
     /** Sisipkan semua halaman dari PDF lain ke akhir dokumen. */
     suspend fun addPdfPages(docId: String, uri: Uri) = withContext(Dispatchers.IO) {
+        ocrFile(docId).delete()
         val added = mutableListOf<String>()
         PdfPages.render(context, uri) { _, _, bmp ->
             added += saveBitmap(docId, bmp)
@@ -179,6 +220,7 @@ class DocStore private constructor(private val context: Context) {
 
     /** Tambahkan halaman kosong putih (A4) di posisi tertentu. */
     suspend fun insertBlankPage(docId: String, at: Int) = withContext(Dispatchers.IO) {
+        ocrFile(docId).delete()
         val bmp = Bitmap.createBitmap(1654, 2339, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
         val name = saveBitmap(docId, bmp)
         bmp.recycle()
@@ -203,6 +245,7 @@ class DocStore private constructor(private val context: Context) {
     }
 
     suspend fun appendBitmap(docId: String, bmp: Bitmap) = withContext(Dispatchers.IO) {
+        ocrFile(docId).delete()
         val name = saveBitmap(docId, bmp)
         update { list ->
             val i = list.indexOfFirst { it.id == docId }
@@ -227,6 +270,7 @@ class DocStore private constructor(private val context: Context) {
     }
 
     suspend fun addPages(docId: String, uris: List<Uri>) = withContext(Dispatchers.IO) {
+        ocrFile(docId).delete()
         val added = uris.mapNotNull { importUri(docId, it) }
         update { list ->
             val i = list.indexOfFirst { it.id == docId }
@@ -235,6 +279,7 @@ class DocStore private constructor(private val context: Context) {
     }
 
     suspend fun replacePage(docId: String, index: Int, bmp: Bitmap) = withContext(Dispatchers.IO) {
+        ocrFile(docId).delete()
         val name = saveBitmap(docId, bmp)
         var old: String? = null
         update { list ->
@@ -252,6 +297,7 @@ class DocStore private constructor(private val context: Context) {
     }
 
     suspend fun deletePage(docId: String, index: Int) = withContext(Dispatchers.IO) {
+        ocrFile(docId).delete()
         var removed: String? = null
         var docEmpty = false
         update { list ->
@@ -270,6 +316,7 @@ class DocStore private constructor(private val context: Context) {
     }
 
     suspend fun movePage(docId: String, from: Int, to: Int) = withContext(Dispatchers.IO) {
+        ocrFile(docId).delete()
         update { list ->
             val i = list.indexOfFirst { it.id == docId }
             if (i >= 0) {
@@ -290,9 +337,90 @@ class DocStore private constructor(private val context: Context) {
         }
     }
 
+    /** Pindahkan ke Sampah (bisa dipulihkan selama 30 hari). */
     suspend fun deleteDocs(ids: Collection<String>) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        update { list -> list.replaceAll { if (it.id in ids) it.copy(deletedAt = now) else it } }
+    }
+
+    suspend fun restoreDocs(ids: Collection<String>) = withContext(Dispatchers.IO) {
+        update { list -> list.replaceAll { if (it.id in ids) it.copy(deletedAt = 0L) else it } }
+    }
+
+    /** Hapus permanen. */
+    suspend fun purgeDocs(ids: Collection<String>) = withContext(Dispatchers.IO) {
         update { list -> list.removeAll { it.id in ids } }
         ids.forEach { docDir(it).deleteRecursively() }
+    }
+
+    private suspend fun modify(ids: Collection<String>, fn: (ScanDoc) -> ScanDoc) = withContext(Dispatchers.IO) {
+        update { list -> list.replaceAll { if (it.id in ids) fn(it) else it } }
+    }
+
+    suspend fun moveToFolder(ids: Collection<String>, folderId: String) = modify(ids) { it.copy(folder = folderId) }
+    suspend fun setTags(ids: Collection<String>, tags: List<String>) = modify(ids) { it.copy(tags = tags) }
+    suspend fun setLock(id: String, password: String?) =
+        modify(listOf(id)) { it.copy(lockHash = if (password.isNullOrEmpty()) "" else hash(it.id, password)) }
+    fun checkLock(doc: ScanDoc, password: String) = doc.lockHash == hash(doc.id, password)
+
+    fun allTags(): List<String> = (DEFAULT_TAGS + all.flatMap { it.tags }).distinct()
+
+    // ---------- folder ----------
+    private fun readFolders(): List<Folder> = try {
+        if (!foldersFile.exists()) emptyList() else {
+            val arr = JSONArray(foldersFile.readText())
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Folder(o.getString("id"), o.getString("name"), o.optLong("created"), o.optString("lock", ""))
+            }
+        }
+    } catch (e: Exception) { emptyList() }
+
+    private fun writeFolders(list: List<Folder>) {
+        val arr = JSONArray()
+        list.forEach { f ->
+            arr.put(JSONObject().apply { put("id", f.id); put("name", f.name); put("created", f.created); put("lock", f.lockHash) })
+        }
+        foldersFile.writeText(arr.toString())
+        _folders.value = list
+    }
+
+    suspend fun createFolder(name: String): Folder = mutex.withLock {
+        val f = Folder(UUID.randomUUID().toString(), name.ifBlank { "Folder baru" }, System.currentTimeMillis())
+        writeFolders(_folders.value + f)
+        f
+    }
+
+    suspend fun renameFolder(id: String, name: String) = mutex.withLock {
+        writeFolders(_folders.value.map { if (it.id == id) it.copy(name = name.ifBlank { it.name }) else it })
+    }
+
+    suspend fun setFolderLock(id: String, password: String?) = mutex.withLock {
+        writeFolders(_folders.value.map {
+            if (it.id == id) it.copy(lockHash = if (password.isNullOrEmpty()) "" else hash(it.id, password)) else it
+        })
+    }
+    fun checkFolderLock(f: Folder, password: String) = f.lockHash == hash(f.id, password)
+
+    /** Hapus folder; isinya dipindah ke luar folder (tidak ikut terhapus). */
+    suspend fun deleteFolder(id: String) {
+        modify(all.filter { it.folder == id }.map { it.id }) { it.copy(folder = "") }
+        mutex.withLock { writeFolders(_folders.value.filter { it.id != id }) }
+    }
+
+    private fun hash(salt: String, pw: String): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return md.digest("$salt:$pw".toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Putar / balik halaman tertentu. */
+    suspend fun transformPages(docId: String, indices: Collection<Int>, fn: (Bitmap) -> Bitmap) {
+        indices.sorted().forEach { i ->
+            val name = get(docId)?.pages?.getOrNull(i) ?: return@forEach
+            val bmp = withContext(Dispatchers.IO) { BitmapUtils.decodeFile(pageFile(docId, name), BitmapUtils.MAX_SIDE) } ?: return@forEach
+            val out = withContext(Dispatchers.Default) { fn(bmp) }
+            replacePage(docId, i, out)
+        }
     }
 
     /** Gabungkan beberapa dokumen menjadi satu dokumen baru (urutan sesuai daftar). */
@@ -352,6 +480,7 @@ class DocStore private constructor(private val context: Context) {
     fun totalSizeBytes(doc: ScanDoc): Long = doc.pages.sumOf { pageFile(doc.id, it).length() }
 
     companion object {
+        val DEFAULT_TAGS = listOf("KTP/ID", "Kwitansi", "Kontrak", "Sekolah", "Pekerjaan", "Keuangan", "Kesehatan", "Pribadi")
         @Volatile private var instance: DocStore? = null
         fun get(context: Context): DocStore =
             instance ?: synchronized(this) {
