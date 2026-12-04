@@ -31,8 +31,8 @@ jobs:
           script: |
             chmod +x gradlew
             adb logcat -c
-            ./gradlew connectedDebugAndroidTest --stacktrace || (adb logcat -d | grep -E -A40 "FATAL EXCEPTION|E AndroidRuntime" | head -150; adb logcat -d -s OSMTEST; grep -ho 'message="[^"]*"' app/build/outputs/androidTest-results/connected/debug/*.xml | head -20; exit 1)
-            adb logcat -d -s OSMTEST
+            ./gradlew connectedDebugAndroidTest --stacktrace || (adb logcat -d | grep -E -A40 "FATAL EXCEPTION|E AndroidRuntime" | head -150; adb logcat -d -s OSMTEST TRTEST; grep -ho 'message="[^"]*"' app/build/outputs/androidTest-results/connected/debug/*.xml | head -20; exit 1)
+            adb logcat -d -s OSMTEST TRTEST
       - uses: actions/upload-artifact@v4
         if: always()
         with:

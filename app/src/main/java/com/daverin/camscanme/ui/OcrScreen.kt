@@ -72,6 +72,7 @@ fun OcrScreen(docId: String, indices: List<Int>?, mode: String = "text", onBack:
     var dstLang by remember { mutableStateOf("id") }
     var translated by remember { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }
+    var engineInfo by remember { mutableStateOf("") }
     var langMenu by remember { mutableStateOf(0) } // 1 = sumber, 2 = tujuan
 
     // solver
@@ -88,10 +89,14 @@ fun OcrScreen(docId: String, indices: List<Int>?, mode: String = "text", onBack:
         if (text.isBlank()) return
         scope.launch {
             translating = true
+            engineInfo = "Menerjemahkan… (pertama kali mengunduh model bahasa, butuh internet)"
             translated = try {
-                Translate.translate(text, srcLang, dstLang)
+                val r = Translate.translate(text, srcLang, dstLang)
+                engineInfo = "Mesin: ${r.engine.label}"
+                r.text
             } catch (e: Exception) {
-                toast("Terjemahan gagal: ${e.message ?: ""}. Pastikan internet aktif saat pertama kali (unduh model bahasa).")
+                engineInfo = "Gagal: ${e.message ?: ""}"
+                toast("Terjemahan gagal. Periksa koneksi internet lalu coba lagi.")
                 ""
             }
             translating = false
@@ -165,6 +170,7 @@ fun OcrScreen(docId: String, indices: List<Int>?, mode: String = "text", onBack:
                         label = { Text("Teks asli") }
                     )
                     Spacer(Modifier.height(8.dp))
+                    if (engineInfo.isNotEmpty()) Text(engineInfo, color = TextSub, fontSize = 12.sp)
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         OutlinedTextField(
                             value = translated, onValueChange = { translated = it },

@@ -147,4 +147,25 @@ class ScreensTest {
             out.compress(Bitmap.CompressFormat.JPEG, 85, it)
         }
     }
+
+    @Test
+    fun penerjemahGratis() {
+        val T = com.daverin.camscanme.util.Translate
+        val det = runBlocking { T.detect("Good morning, where is the train station?") }
+        android.util.Log.i("TRTEST", "deteksi=$det")
+        val mm = runCatching { runBlocking { T.myMemory("Good morning, where is the train station?", "en", "id") } }
+        android.util.Log.i("TRTEST", "mymemory=${mm.getOrNull()} err=${mm.exceptionOrNull()?.message}")
+        val r = runBlocking { T.translate("Good morning, where is the train station?", "en", "id") }
+        android.util.Log.i("TRTEST", "utama=${r.text} mesin=${r.engine}")
+        org.junit.Assert.assertTrue("hasil: ${r.text}", r.text.contains("pagi", true) || r.text.contains("stasiun", true))
+        val live = runBlocking { T.translateLive("Exit", "en", "id") }
+        android.util.Log.i("TRTEST", "live=$live")
+    }
+
+    @Test
+    fun kameraTerjemahanTerbuka() {
+        rule.onNodeWithText("Alat").performClick(); idle()
+        rule.onNodeWithText("Penerjemahan foto").performClick(); idle()
+        rule.onAllNodesWithText("Terjemahan").onFirst().assertExists()
+    }
 }

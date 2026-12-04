@@ -113,6 +113,7 @@ import com.daverin.camscanme.util.EdgeDetect
 import com.daverin.camscanme.util.Exporter
 import com.daverin.camscanme.util.GeoStamp
 import com.daverin.camscanme.util.ImageFilters
+import com.daverin.camscanme.util.Translate
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -141,8 +142,10 @@ enum class CamMode(val key: String, val label: String, val multi: Boolean, val a
         "Foto dokumen lalu ubah menjadi file Word (.docx) berisi teks yang bisa diedit."),
     QR("qr", "Scan Kode QR", false,
         "Arahkan kamera ke kode QR atau barcode, hasilnya langsung muncul: buka tautan, salin, atau bagikan."),
-    TRANSLATE("translate", "Terjemahan", true,
-        "Foto teks berbahasa asing lalu terjemahkan ke bahasa Indonesia (atau sebaliknya)."),
+    TRANSLATE("translate", "Terjemahan", false,
+        "Terjemahan langsung: arahkan kamera ke teks, terjemahannya muncul menimpa teks aslinya secara realtime. " +
+            "Tekan tombol jepret untuk membekukan gambar. Mesin: ML Kit di HP (gratis, offline setelah model bahasa diunduh) " +
+            "dengan cadangan MyMemory (gratis, online)."),
     FORMULA("formula", "Rumus", false,
         "Foto soal hitungan atau persamaan x, lalu dapatkan jawabannya beserta langkahnya."),
     ;
@@ -180,6 +183,43 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     var flashAnim by remember { mutableStateOf(false) }
+    // ---- terjemahan realtime ----
+    var liveBlocks by remember { mutableStateOf<List<LiveBlock>>(emptyList()) }
+    var liveSize by remember { mutableStateOf(IntSize(1, 1)) }
+    var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
+    var liveTr by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var liveBusy by remember { mutableStateOf(false) }
+    var frozen by remember { mutableStateOf(false) }
+    var frozenBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var trFrom by remember { mutableStateOf(Translate.AUTO) }
+    var trTo by remember { mutableStateOf("id") }
+    var liveDetected by remember { mutableStateOf<String?>(null) }
+    var liveStatus by remember { mutableStateOf("") }
+    var langMenu by remember { mutableStateOf(0) }
+    val textRecognizer = remember {
+        com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+    LaunchedEffect(trFrom, trTo) { liveTr = emptyMap(); liveDetected = null }
+    // terjemahkan blok teks yang terlihat (satu per satu, hasil disimpan)
+    LaunchedEffect(liveBlocks, trFrom, trTo, mode) {
+        if (mode != CamMode.TRANSLATE || liveBlocks.isEmpty()) {
+            if (mode == CamMode.TRANSLATE) liveStatus = if (frozen) "" else "Arahkan kamera ke teks"
+            return@LaunchedEffect
+        }
+        val src = if (trFrom == Translate.AUTO) {
+            liveDetected ?: Translate.detect(liveBlocks.joinToString(" ") { it.text }).also { liveDetected = it }
+        } else trFrom
+        if (src == trTo) { liveStatus = "Teks sudah dalam ${Translate.name(trTo)}"; return@LaunchedEffect }
+        val pending = liveBlocks.map { it.text }.filter { it !in liveTr }
+        if (pending.isEmpty()) { liveStatus = "${Translate.name(src)} → ${Translate.name(trTo)}"; return@LaunchedEffect }
+        if (!Translate.isReady(src, trTo)) liveStatus = "Menyiapkan ${Translate.name(src)} → ${Translate.name(trTo)} (unduh model sekali)…"
+        for (t in pending) {
+            val r = Translate.translateLive(t, src, trTo)
+            if (r != null) liveTr = liveTr + (t to r)
+            else { liveStatus = "Terjemahan gagal - periksa internet"; return@LaunchedEffect }
+        }
+        liveStatus = "${Translate.name(src)} → ${Translate.name(trTo)}"
+    }
     var place by remember { mutableStateOf<GeoStamp.Place?>(null) }
     var locStatus by remember { mutableStateOf("Mencari lokasi…") }
     val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -220,7 +260,7 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
         BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS).build())
     }
 
-    LaunchedEffect(hasPerm, front, mode == CamMode.QR) {
+    LaunchedEffect(hasPerm, front, if (mode == CamMode.QR) 1 else if (mode == CamMode.TRANSLATE) 2 else 0) {
         if (!hasPerm) return@LaunchedEffect
         val provider = suspendCancellableCoroutine<ProcessCameraProvider> { cont ->
             val f = ProcessCameraProvider.getInstance(context)
@@ -248,6 +288,32 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
                         .addOnCompleteListener { proxy.close() }
                 }
                 provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+            } else if (mode == CamMode.TRANSLATE) {
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                var lastRun = 0L
+                analysis.setAnalyzer(ContextCompat.getMainExecutor(context)) { proxy ->
+                    val img = proxy.image
+                    val now = System.currentTimeMillis()
+                    if (img == null || frozen || liveBusy || now - lastRun < 700) { proxy.close(); return@setAnalyzer }
+                    lastRun = now
+                    liveBusy = true
+                    val rot = proxy.imageInfo.rotationDegrees
+                    val w = if (rot % 180 == 0) proxy.width else proxy.height
+                    val h = if (rot % 180 == 0) proxy.height else proxy.width
+                    textRecognizer.process(InputImage.fromMediaImage(img, rot))
+                        .addOnSuccessListener { t ->
+                            if (!frozen) {
+                                liveSize = IntSize(w, h)
+                                liveBlocks = t.textBlocks.mapNotNull { b ->
+                                    val r = b.boundingBox ?: return@mapNotNull null
+                                    LiveBlock(b.text.replace("\n", " "), r, b.lines.size.coerceAtLeast(1))
+                                }
+                            }
+                        }
+                        .addOnCompleteListener { liveBusy = false; proxy.close() }
+                }
+                provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
             } else {
                 provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
             }
@@ -430,7 +496,13 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
                     }
             ) {
                 if (hasPerm) {
-                    AndroidView({ previewView }, Modifier.fillMaxSize())
+                    AndroidView({ previewView }, Modifier.fillMaxSize().onSizeChanged { viewSize = it })
+                    if (mode == CamMode.TRANSLATE) {
+                        frozenBmp?.let { fb ->
+                            Image(fb.asImageBitmap(), null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                        }
+                        LiveTranslateOverlay(liveBlocks, liveTr, liveSize, viewSize)
+                    }
                 } else {
                     Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Izinkan akses kamera untuk memotret dokumen.", color = Color.White, textAlign = TextAlign.Center)
@@ -493,6 +565,53 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
                         .clickable { about = true }.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
                 // Satu / Beberapa halaman
+                if (mode == CamMode.TRANSLATE) {
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (liveStatus.isNotEmpty()) {
+                            Text(
+                                liveStatus, color = Color.White, fontSize = 13.sp,
+                                modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xAA000000)).padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Row(
+                            Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xDD111111)).padding(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box {
+                                Text(
+                                    Translate.name(trFrom), color = Color.White, fontSize = 15.sp,
+                                    modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable { langMenu = 1 }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                                DropdownMenu(expanded = langMenu == 1, onDismissRequest = { langMenu = 0 }) {
+                                    (listOf(Translate.AUTO to "Deteksi otomatis") + Translate.languages).forEach { (c, n) ->
+                                        DropdownMenuItem(text = { Text(n) }, onClick = { trFrom = c; langMenu = 0 })
+                                    }
+                                }
+                            }
+                            Text("⇄", color = Brand, fontSize = 20.sp, modifier = Modifier.clickable {
+                                if (trFrom != Translate.AUTO) { val t = trFrom; trFrom = trTo; trTo = t }
+                                else if (liveDetected != null) { trFrom = trTo; trTo = liveDetected!! }
+                            }.padding(horizontal = 6.dp))
+                            Box {
+                                Text(
+                                    Translate.name(trTo), color = Color.White, fontSize = 15.sp,
+                                    modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF3A3B3F))
+                                        .clickable { langMenu = 2 }.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                                DropdownMenu(expanded = langMenu == 2, onDismissRequest = { langMenu = 0 }) {
+                                    Translate.languages.forEach { (c, n) ->
+                                        DropdownMenuItem(text = { Text(n) }, onClick = { trTo = c; langMenu = 0 })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (mode.multi) {
                     Row(
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clip(RoundedCornerShape(24.dp))
@@ -534,8 +653,19 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
                 }
                 Box(
                     Modifier.size(88.dp).clip(CircleShape).border(5.dp, Brand, CircleShape).padding(9.dp).clip(CircleShape)
-                        .background(if (mode == CamMode.QR) Color(0xFF777777) else Color.White)
-                        .clickable(enabled = mode != CamMode.QR && imageCapture != null) { shoot() }
+                        .background(
+                            when {
+                                mode == CamMode.QR -> Color(0xFF777777)
+                                mode == CamMode.TRANSLATE && frozen -> Brand
+                                else -> Color.White
+                            }
+                        )
+                        .clickable(enabled = mode != CamMode.QR && imageCapture != null) {
+                            if (mode == CamMode.TRANSLATE) {
+                                if (frozen) { frozen = false; frozenBmp = null }
+                                else { frozenBmp = previewView.bitmap; frozen = true }
+                            } else shoot()
+                        }
                 )
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
                     if (captured.isNotEmpty()) {
@@ -625,6 +755,43 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
                 val d = store.createFromBitmaps(listOf(photo, sheet), store.defaultName("Pas Foto"), "photo")
                 busy = null
                 d?.let { nav.openDoc(it.id) }
+            }
+        }
+    }
+}
+
+/** Satu blok teks yang terlihat di kamera (koordinat gambar analisis yang sudah tegak). */
+data class LiveBlock(val text: String, val box: android.graphics.Rect, val lines: Int)
+
+/** Gambar terjemahan menimpa posisi teks asli (pemetaan FILL_CENTER seperti PreviewView). */
+@Composable
+private fun LiveTranslateOverlay(blocks: List<LiveBlock>, tr: Map<String, String>, img: IntSize, view: IntSize) {
+    if (img.width <= 1 || view.width <= 1) return
+    val density = LocalDensity.current
+    val s = maxOf(view.width.toFloat() / img.width, view.height.toFloat() / img.height)
+    val ox = (view.width - img.width * s) / 2f
+    val oy = (view.height - img.height * s) / 2f
+    Box(Modifier.fillMaxSize()) {
+        blocks.forEach { b ->
+            val t = tr[b.text] ?: return@forEach
+            val left = b.box.left * s + ox
+            val top = b.box.top * s + oy
+            val w = b.box.width() * s
+            val h = b.box.height() * s
+            val linePx = (h / b.lines).coerceIn(10f, 120f)
+            val fontSp = with(density) { (linePx * 0.62f).toSp() }
+            Box(
+                Modifier
+                    .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                    .size(with(density) { w.toDp() }, with(density) { h.toDp() })
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color(0xF2FFFFFF))
+                    .padding(horizontal = 2.dp)
+            ) {
+                Text(
+                    t, color = Color(0xFF111111), fontSize = fontSp, lineHeight = fontSp * 1.1f,
+                    fontWeight = FontWeight.Medium, overflow = androidx.compose.ui.text.style.TextOverflow.Clip
+                )
             }
         }
     }
