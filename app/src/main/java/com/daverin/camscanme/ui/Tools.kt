@@ -176,6 +176,7 @@ interface Nav {
     fun openCount(path: String)
     fun openTab(tab: Int)
     fun openIdCard()
+    fun openCamera(mode: String)
 }
 
 class ToolRunner(
@@ -190,7 +191,7 @@ private val DOC_TOOLS = setOf(
     ToolId.PDF_TO_LONG, ToolId.WATERMARK, ToolId.REMOVE_MARKS, ToolId.SPLIT, ToolId.REORDER, ToolId.LOCK,
     ToolId.COMPRESS, ToolId.PRINT, ToolId.MERGE,
 )
-private val PHOTO_TOOLS = setOf(ToolId.ID_PHOTO, ToolId.RESTORE_PHOTO, ToolId.TIMESTAMP, ToolId.COUNT)
+private val PHOTO_TOOLS = setOf(ToolId.RESTORE_PHOTO, ToolId.COUNT)
 
 @Composable
 fun rememberToolRunner(nav: Nav): ToolRunner {
@@ -406,13 +407,12 @@ fun rememberToolRunner(nav: Nav): ToolRunner {
             ToolId.IMPORT_IMAGE -> gallery()
             ToolId.IMPORT_FILE -> filePicker.launch(arrayOf("application/pdf", "image/*"))
             ToolId.ALL -> nav.openTab(2)
-            ToolId.QR -> GmsBarcodeScanning.getClient(context).startScan()
-                .addOnSuccessListener { qrResult = it.rawValue ?: it.displayValue ?: "" }
-                .addOnFailureListener { toast("Pemindai QR belum siap: ${it.message ?: ""}") }
-            ToolId.ID_CARD -> nav.openIdCard()
-            ToolId.EXTRACT_TEXT -> scanThen(5, "Teks") { nav.openOcr(it, "text") }
-            ToolId.FORMULA, ToolId.SOLVER -> scanThen(1, "Rumus", "math") { nav.openOcr(it, "solve") }
-            ToolId.TRANSLATE -> scanThen(5, "Terjemahan") { nav.openOcr(it, "translate") }
+            ToolId.QR -> nav.openCamera("qr")
+            ToolId.EXTRACT_TEXT -> nav.openCamera("text")
+            ToolId.FORMULA, ToolId.SOLVER -> nav.openCamera("formula")
+            ToolId.TRANSLATE -> nav.openCamera("translate")
+            ToolId.TIMESTAMP -> nav.openCamera("timestamp")
+            ToolId.ID_PHOTO -> nav.openCamera("idphoto")
             ToolId.BOOK -> scanner.launch(100) { uris ->
                 scope.launch {
                     val doc = work("Memisahkan halaman buku…") {
@@ -720,7 +720,7 @@ private fun ExportResultDialog(file: File, onDismiss: () -> Unit, onOpen: () -> 
 }
 
 @Composable
-private fun IdPhotoDialog(src: Bitmap, onDismiss: () -> Unit, onDone: (Bitmap, Bitmap) -> Unit) {
+internal fun IdPhotoDialog(src: Bitmap, onDismiss: () -> Unit, onDone: (Bitmap, Bitmap) -> Unit) {
     var size by remember { mutableStateOf(IdPhoto.Size.S3x4) }
     var bg by remember { mutableStateOf(IdPhoto.Bg.RED) }
     var zoom by remember { mutableStateOf(1.0f) }

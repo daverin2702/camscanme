@@ -89,5 +89,14 @@ dependencies {
     // Pas Foto: ganti latar
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
 
+    // Kamera di dalam aplikasi (mode Ekstrak Teks, Stempel waktu, Pas Foto, QR, dll.)
+    val camerax = "1.3.4"
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
+    // QR / barcode langsung dari kamera
+    implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
+
     implementation("io.coil-kt:coil-compose:2.7.0")
 }
