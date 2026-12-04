@@ -308,22 +308,57 @@ object ImageFilters {
     }
 
     /** Stempel waktu (tanggal & jam) di pojok kanan bawah, gaya kamera timestamp. */
-    fun stampTimestamp(src: Bitmap, lines: List<String>): Bitmap {
+    fun stampTimestamp(src: Bitmap, lines: List<String>): Bitmap = stampInfo(src, lines, emptyList())
+
+    /**
+     * Stempel waktu + lokasi: tanggal/jam (oranye), lalu alamat & koordinat (putih) di kanan bawah,
+     * dengan bayangan gelap agar terbaca di foto terang.
+     */
+    fun stampInfo(src: Bitmap, timeLines: List<String>, infoLines: List<String>): Bitmap {
         val out = src.copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(out)
-        val size = max(out.width, out.height) * 0.032f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(255, 152, 0)
-            textSize = size
+        val base = max(out.width, out.height) * 0.030f
+        val margin = base * 0.8f
+        val maxW = out.width * 0.88f
+        val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 152, 0); textSize = base
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
-            setShadowLayer(size * 0.12f, size * 0.05f, size * 0.05f, Color.BLACK)
+            setShadowLayer(base * 0.12f, base * 0.05f, base * 0.05f, Color.BLACK)
         }
-        val margin = size * 0.8f
+        val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = base * 0.72f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            setShadowLayer(base * 0.12f, base * 0.04f, base * 0.04f, Color.BLACK)
+        }
+        fun wrap(text: String, p: Paint): List<String> {
+            val words = text.split(" ")
+            val res = mutableListOf<String>()
+            var cur = ""
+            for (w in words) {
+                val t = if (cur.isEmpty()) w else "$cur $w"
+                if (p.measureText(t) > maxW && cur.isNotEmpty()) { res += cur; cur = w } else cur = t
+            }
+            if (cur.isNotEmpty()) res += cur
+            return res
+        }
+        val rows = mutableListOf<Pair<String, Paint>>()
+        timeLines.forEach { l -> wrap(l, timePaint).forEach { rows += it to timePaint } }
+        infoLines.forEach { l -> wrap(l, infoPaint).forEach { rows += it to infoPaint } }
+        val total = rows.sumOf { (it.second.textSize * 1.3f).toDouble() }.toFloat()
+        // latar gelap transparan di bawah teks
+        val bg = Paint().apply {
+            shader = android.graphics.LinearGradient(
+                0f, out.height - total - margin * 3, 0f, out.height.toFloat(),
+                Color.TRANSPARENT, Color.argb(150, 0, 0, 0), android.graphics.Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRect(0f, out.height - total - margin * 3, out.width.toFloat(), out.height.toFloat(), bg)
         var y = out.height - margin
-        for (line in lines.reversed()) {
-            c.drawText(line, out.width - margin, y, paint)
-            y -= size * 1.25f
+        for ((text, p) in rows.reversed()) {
+            c.drawText(text, out.width - margin, y, p)
+            y -= p.textSize * 1.3f
         }
         return out
     }

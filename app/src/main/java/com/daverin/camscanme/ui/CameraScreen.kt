@@ -111,6 +111,7 @@ import com.daverin.camscanme.data.PdfPages
 import com.daverin.camscanme.util.BitmapUtils
 import com.daverin.camscanme.util.EdgeDetect
 import com.daverin.camscanme.util.Exporter
+import com.daverin.camscanme.util.GeoStamp
 import com.daverin.camscanme.util.ImageFilters
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -179,6 +180,28 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     var flashAnim by remember { mutableStateOf(false) }
+    var place by remember { mutableStateOf<GeoStamp.Place?>(null) }
+    var locStatus by remember { mutableStateOf("Mencari lokasi…") }
+    val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    LaunchedEffect(mode) {
+        if (mode != CamMode.TIMESTAMP) return@LaunchedEffect
+        if (!GeoStamp.hasPermission(context)) {
+            locPerm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+        while (true) {
+            if (GeoStamp.hasPermission(context)) {
+                val loc = GeoStamp.currentLocation(context)
+                if (loc == null) {
+                    locStatus = "Lokasi belum didapat (nyalakan GPS)"
+                } else {
+                    val addr = GeoStamp.reverse(loc.latitude, loc.longitude)
+                    place = GeoStamp.Place(loc.latitude, loc.longitude, if (loc.hasAccuracy()) loc.accuracy else null, addr ?: place?.address)
+                    locStatus = ""
+                }
+            } else locStatus = "Izinkan lokasi untuk mencetak alamat"
+            delay(30_000)
+        }
+    }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasPerm = it }
     LaunchedEffect(Unit) { if (!hasPerm) permLauncher.launch(Manifest.permission.CAMERA) }
@@ -245,17 +268,30 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
         if (uris.isEmpty()) return
         when (mode) {
             CamMode.TIMESTAMP -> scope.launch {
-                busy = "Menambahkan stempel waktu…"
+                busy = "Menambahkan stempel waktu & lokasi…"
                 val docId = try {
                     val now = Date()
-                    val lines = listOf(
+                    val tz = java.util.TimeZone.getDefault().getDisplayName(false, java.util.TimeZone.SHORT, Locale("in", "ID"))
+                    val timeLines = listOf(
                         SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("in", "ID")).format(now),
-                        SimpleDateFormat("HH:mm:ss", Locale.US).format(now),
+                        SimpleDateFormat("HH:mm:ss", Locale.US).format(now) + " " + tz,
                     )
                     val d = store.createEmpty(store.defaultName("Stempel waktu"), "photo")
                     uris.forEach { u ->
+                        // foto galeri: pakai GPS dari EXIF bila ada; selain itu lokasi HP saat ini
+                        val exif = if (u.scheme != "file") GeoStamp.exifLatLon(context, u) else null
+                        val p = when {
+                            exif != null -> GeoStamp.Place(exif.first, exif.second, null, GeoStamp.reverse(exif.first, exif.second))
+                            place != null -> place
+                            else -> GeoStamp.place(context)
+                        }
+                        val info = if (p == null) emptyList() else listOfNotNull(
+                            p.address,
+                            GeoStamp.coordText(p.lat, p.lon),
+                            if (p.address != null) "Alamat: © OpenStreetMap" else null,
+                        )
                         val b = withContext(Dispatchers.IO) { BitmapUtils.decodeUri(context, u, 2600) } ?: return@forEach
-                        store.appendBitmap(d.id, withContext(Dispatchers.Default) { ImageFilters.stampTimestamp(b, lines) })
+                        store.appendBitmap(d.id, withContext(Dispatchers.Default) { ImageFilters.stampInfo(b, timeLines, info) })
                     }
                     d.id
                 } catch (e: Exception) { toast("Gagal: ${e.message}"); null }
@@ -442,7 +478,7 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
                     }
                     else -> {}
                 }
-                if (mode == CamMode.TIMESTAMP) LiveClock(Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                if (mode == CamMode.TIMESTAMP) LiveClock(Modifier.align(Alignment.BottomEnd).padding(16.dp).padding(bottom = 8.dp), place, locStatus)
                 if (mode == CamMode.QR) {
                     Text(
                         "Arahkan ke kode QR / barcode", color = Color.White, fontSize = 15.sp,
@@ -595,18 +631,30 @@ fun CameraScreen(initialMode: String, nav: Nav, onBack: () -> Unit) {
 }
 
 @Composable
-private fun LiveClock(modifier: Modifier) {
+private fun LiveClock(modifier: Modifier, place: GeoStamp.Place?, status: String) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(1000) } }
-    Column(modifier, horizontalAlignment = Alignment.End) {
+    val shadow = androidx.compose.ui.text.TextStyle(
+        shadow = androidx.compose.ui.graphics.Shadow(Color.Black, Offset(2f, 2f), 4f)
+    )
+    Column(modifier.fillMaxWidth(0.9f), horizontalAlignment = Alignment.End) {
         Text(
             SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("in", "ID")).format(now),
-            color = Color(0xFFFF9800), fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace
+            color = Color(0xFFFF9800), fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, style = shadow
         )
         Text(
             SimpleDateFormat("HH:mm:ss", Locale.US).format(now),
-            color = Color(0xFFFF9800), fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace
+            color = Color(0xFFFF9800), fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, style = shadow
         )
+        if (place != null) {
+            place.address?.let {
+                Text(it, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, style = shadow)
+            }
+            Text(GeoStamp.coordText(place.lat, place.lon), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, style = shadow)
+            if (place.address == null) Text("Alamat butuh internet (OpenStreetMap)", color = Color(0xFFDDDDDD), fontSize = 11.sp, style = shadow)
+        } else if (status.isNotEmpty()) {
+            Text(status, color = Color.White, fontSize = 12.sp, style = shadow)
+        }
     }
 }
 

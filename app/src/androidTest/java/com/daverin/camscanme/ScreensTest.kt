@@ -129,4 +129,22 @@ class ScreensTest {
         rule.onNodeWithText("Gabungkan (2)").performClick(); idle()
         rule.onNodeWithText("Gabungkan").assertExists()
     }
+
+    @Test
+    fun stempelLokasiOpenStreetMap() {
+        val addr = runBlocking { com.daverin.camscanme.util.GeoStamp.reverse(-6.2349, 106.9896) }
+        org.junit.Assert.assertNotNull("Alamat OSM kosong", addr)
+        org.junit.Assert.assertTrue("Alamat: $addr", addr!!.contains("Bekasi", ignoreCase = true) || addr.contains("Jawa Barat"))
+        val bmp = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888)
+        val out = com.daverin.camscanme.util.ImageFilters.stampInfo(
+            bmp, listOf("Jumat, 04 Desember 2026", "21:50:00 WIB"),
+            listOf(addr, com.daverin.camscanme.util.GeoStamp.coordText(-6.2349, 106.9896), "Alamat: © OpenStreetMap")
+        )
+        org.junit.Assert.assertEquals(1200, out.width)
+        // simpan contoh hasil ke laporan uji (dibuka lewat artefak)
+        java.io.File(ctx.getExternalFilesDir(null), "contoh_stempel.jpg").outputStream().use {
+            out.compress(Bitmap.CompressFormat.JPEG, 85, it)
+        }
+        throw AssertionError("INFO alamat OSM = $addr")
+    }
 }
