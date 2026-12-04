@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.daverin.camscanme.data.DocStore
+import com.daverin.camscanme.data.PdfPages
 import com.daverin.camscanme.data.ScanDoc
 import com.daverin.camscanme.util.BitmapUtils
 import com.daverin.camscanme.util.Exporter
@@ -162,6 +165,28 @@ fun HomeScreen(openDoc: (String) -> Unit, openOcr: (String) -> Unit) {
         }
     }
 
+    var compressPending by remember { mutableStateOf(false) }
+    val pdfPicker = rememberPdfPicker { uri ->
+        scope.launch {
+            busy = "Membuka PDF…"
+            val doc = try {
+                store.createFromPdf(uri, PdfPages.displayName(context, uri)) { i, total ->
+                    busy = "Membuka PDF… halaman $i/$total"
+                }
+            } catch (e: Exception) {
+                toast(e.message ?: "PDF tidak bisa dibuka")
+                null
+            }
+            busy = null
+            if (doc != null) {
+                if (compressPending) {
+                    compressPending = false
+                    pdfShareDoc = doc
+                } else openDoc(doc.id)
+            }
+        }
+    }
+
     val tools = listOf(
         Tool("Pindai\nDokumen", Icons.Filled.CameraAlt, Brand) { scanNew() },
         Tool("Impor\nGambar", Icons.Filled.PhotoLibrary, Color(0xFF3D8BFD)) { gallery() },
@@ -204,6 +229,12 @@ fun HomeScreen(openDoc: (String) -> Unit, openOcr: (String) -> Unit) {
         },
         Tool("Foto\nke PDF", Icons.Filled.PictureAsPdf, Color(0xFFD6336C)) {
             photoToPdfPending = true; gallery()
+        },
+        Tool("Edit\nPDF", Icons.Filled.EditNote, Color(0xFFC2410C)) {
+            compressPending = false; pdfPicker()
+        },
+        Tool("Kompres\nPDF", Icons.Filled.Compress, Color(0xFF6D4C41)) {
+            compressPending = true; toast("Pilih PDF, lalu pilih kualitas \"Kecil\""); pdfPicker()
         },
     )
 

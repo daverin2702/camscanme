@@ -17,6 +17,8 @@ lewat GitHub Actions. Semua versi ditandatangani dengan kunci yang sama, jadi bi
 | Mode khusus | Kartu ID (depan + belakang dalam 1 halaman A4), Mode Buku, Papan Tulis (otomatis Warna Ajaib), Ekstrak Teks |
 | Filter | Asli, Warna Ajaib, Tingkatkan, Abu-abu, Hitam Putih (adaptive threshold), Hemat Tinta, Hapus Bayangan + kecerahan & kontras |
 | Edit | Putar, tanda tangan (gambar dengan jari, geser & atur ukuran), watermark teks |
+| Edit PDF | Buka PDF yang sudah ada (dari File, Drive, WhatsApp, atau menu "Buka dengan"), lalu: coret dengan pena/stabilo, Tip-Ex (tutup tulisan lama), tambah teks (ukuran, warna, tebal, bisa digeser), tanda tangan, watermark, filter, putar, hapus/urutkan/sisipkan halaman, sisipkan halaman dari PDF lain, halaman kosong, simpan ulang sebagai PDF |
+| Kompres PDF | Buka PDF lalu ekspor ulang dengan kualitas "Kecil" |
 | OCR | Ekstrak teks offline (huruf Latin, termasuk Bahasa Indonesia), edit, salin, bagikan, simpan .txt |
 | PDF | Ekspor A4/Letter/Legal/Sesuai gambar, 3 tingkat kualitas, margin, nomor halaman; bagikan atau simpan ke perangkat |
 | Kelola | Cari, urutkan, tampilan daftar/grid, ganti nama, duplikat, hapus, gabung dokumen, pisahkan halaman, urutkan ulang halaman, bagikan JPG |

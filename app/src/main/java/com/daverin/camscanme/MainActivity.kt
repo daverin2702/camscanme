@@ -11,6 +11,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
 import com.daverin.camscanme.data.DocStore
+import com.daverin.camscanme.data.PdfPages
+import android.widget.Toast
 import com.daverin.camscanme.ui.CamScanTheme
 import com.daverin.camscanme.ui.DocumentScreen
 import com.daverin.camscanme.ui.EditorScreen
@@ -70,10 +72,12 @@ class MainActivity : ComponentActivity() {
         handleShare(intent)
     }
 
-    /** Gambar yang dibagikan dari aplikasi lain (WhatsApp, Galeri, dll.) langsung jadi dokumen. */
+    /** Gambar/PDF yang dibagikan atau dibuka dari aplikasi lain (WhatsApp, Galeri, File, dll.). */
     private fun handleShare(intent: Intent?) {
         intent ?: return
-        val uris: List<Uri> = when (intent.action) {
+        val action = intent.action
+        val uris: List<Uri> = when (action) {
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(
                 if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
@@ -84,10 +88,19 @@ class MainActivity : ComponentActivity() {
             else -> emptyList()
         }
         if (uris.isEmpty()) return
+        val isPdf = intent.type == "application/pdf" ||
+            contentResolver.getType(uris[0]) == "application/pdf"
         intent.action = null
         busy.value = true
         lifecycleScope.launch {
-            val doc = DocStore.get(this@MainActivity).createFromUris(uris)
+            val store = DocStore.get(this@MainActivity)
+            val doc = try {
+                if (isPdf) store.createFromPdf(uris[0], PdfPages.displayName(this@MainActivity, uris[0]))
+                else store.createFromUris(uris)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, e.message ?: "File tidak bisa dibuka", Toast.LENGTH_LONG).show()
+                null
+            }
             busy.value = false
             if (doc != null) {
                 stack.clear()

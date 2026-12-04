@@ -138,6 +138,60 @@ class DocStore private constructor(private val context: Context) {
             doc
         }
 
+    /**
+     * Buka PDF yang sudah ada: setiap halaman dirender menjadi gambar sehingga bisa diedit
+     * (tanda tangan, coretan, teks, filter, putar, hapus, urutkan) lalu diekspor ulang ke PDF.
+     */
+    suspend fun createFromPdf(uri: Uri, name: String?, onProgress: (Int, Int) -> Unit = { _, _ -> }): ScanDoc? =
+        withContext(Dispatchers.IO) {
+            val id = UUID.randomUUID().toString()
+            docDir(id).mkdirs()
+            val pages = mutableListOf<String>()
+            try {
+                PdfPages.render(context, uri) { i, total, bmp ->
+                    onProgress(i + 1, total)
+                    pages += saveBitmap(id, bmp)
+                    bmp.recycle()
+                }
+            } catch (e: Exception) {
+                docDir(id).deleteRecursively()
+                throw e
+            }
+            if (pages.isEmpty()) { docDir(id).deleteRecursively(); return@withContext null }
+            val now = System.currentTimeMillis()
+            val doc = ScanDoc(id, name ?: defaultName("PDF"), now, now, pages, "pdf")
+            update { it.add(0, doc) }
+            doc
+        }
+
+    /** Sisipkan semua halaman dari PDF lain ke akhir dokumen. */
+    suspend fun addPdfPages(docId: String, uri: Uri) = withContext(Dispatchers.IO) {
+        val added = mutableListOf<String>()
+        PdfPages.render(context, uri) { _, _, bmp ->
+            added += saveBitmap(docId, bmp)
+            bmp.recycle()
+        }
+        update { list ->
+            val i = list.indexOfFirst { it.id == docId }
+            if (i >= 0) list[i] = list[i].copy(pages = list[i].pages + added, updated = System.currentTimeMillis())
+        }
+    }
+
+    /** Tambahkan halaman kosong putih (A4) di posisi tertentu. */
+    suspend fun insertBlankPage(docId: String, at: Int) = withContext(Dispatchers.IO) {
+        val bmp = Bitmap.createBitmap(1654, 2339, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
+        val name = saveBitmap(docId, bmp)
+        bmp.recycle()
+        update { list ->
+            val i = list.indexOfFirst { it.id == docId }
+            if (i >= 0) {
+                val pages = list[i].pages.toMutableList()
+                pages.add(at.coerceIn(0, pages.size), name)
+                list[i] = list[i].copy(pages = pages, updated = System.currentTimeMillis())
+            }
+        }
+    }
+
     suspend fun addPages(docId: String, uris: List<Uri>) = withContext(Dispatchers.IO) {
         val added = uris.mapNotNull { importUri(docId, it) }
         update { list ->

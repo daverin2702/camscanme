@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -128,6 +129,13 @@ fun DocumentScreen(
     fun addScan() = scanner.launch(100) { uris ->
         scope.launch { busy = "Menambahkan halaman…"; store.addPages(doc.id, uris); busy = null }
     }
+    val pdfPicker = rememberPdfPicker { uri ->
+        scope.launch {
+            busy = "Menyisipkan halaman PDF…"
+            try { store.addPdfPages(doc.id, uri) } catch (e: Exception) { toast(e.message ?: "PDF tidak bisa dibuka") }
+            busy = null
+        }
+    }
     fun exitSelect() { selectMode = false; selected = emptySet() }
 
     Box(Modifier.fillMaxSize()) {
@@ -171,6 +179,15 @@ fun DocumentScreen(
                                             scope.launch {
                                                 Exporter.share(context, Exporter.jpgFiles(context, doc), "image/jpeg")
                                             }
+                                        })
+                                    DropdownMenuItem(text = { Text("Sisipkan halaman dari PDF") },
+                                        leadingIcon = { Icon(Icons.Filled.PictureAsPdf, null) },
+                                        onClick = { menu = false; pdfPicker() })
+                                    DropdownMenuItem(text = { Text("Tambah halaman kosong") },
+                                        leadingIcon = { Icon(Icons.Filled.NoteAdd, null) },
+                                        onClick = {
+                                            menu = false
+                                            scope.launch { store.insertBlankPage(doc.id, doc.pages.size) }
                                         })
                                     DropdownMenuItem(text = { Text("Ekstrak teks (OCR)") },
                                         leadingIcon = { Icon(Icons.Filled.TextFields, null) },
@@ -265,6 +282,7 @@ fun DocumentScreen(
                         onLeft = { scope.launch { store.movePage(doc.id, i, i - 1) } },
                         onRight = { scope.launch { store.movePage(doc.id, i, i + 1) } },
                         onDelete = { deletePages = listOf(i) },
+                        onInsertBlank = { scope.launch { store.insertBlankPage(doc.id, i + 1) } },
                     )
                 }
             }
@@ -335,6 +353,7 @@ private fun PageCard(
     onLeft: () -> Unit,
     onRight: () -> Unit,
     onDelete: () -> Unit,
+    onInsertBlank: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Column {
@@ -385,6 +404,9 @@ private fun PageCard(
                         if (canRight) DropdownMenuItem(text = { Text("Pindah ke belakang") },
                             leadingIcon = { Icon(Icons.Filled.ChevronRight, null) },
                             onClick = { menu = false; onRight() })
+                        DropdownMenuItem(text = { Text("Sisipkan halaman kosong") },
+                            leadingIcon = { Icon(Icons.Filled.NoteAdd, null) },
+                            onClick = { menu = false; onInsertBlank() })
                         DropdownMenuItem(text = { Text("Hapus halaman") }, leadingIcon = { Icon(Icons.Filled.Delete, null) },
                             onClick = { menu = false; onDelete() })
                     }

@@ -74,3 +74,13 @@ fun rememberGalleryPicker(onResult: (List<Uri>) -> Unit): () -> Unit {
         { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
 }
+
+/** Pilih file PDF yang sudah ada dari penyimpanan / Google Drive / WhatsApp, dll. */
+@Composable
+fun rememberPdfPicker(onResult: (Uri) -> Unit): () -> Unit {
+    val cb by rememberUpdatedState(onResult)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) cb(uri)
+    }
+    return remember { { launcher.launch(arrayOf("application/pdf")) } }
+}
