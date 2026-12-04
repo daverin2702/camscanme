@@ -53,10 +53,12 @@ jobs:
           cd ios
           DEV=$(xcrun simctl list devices available | grep -E "^\s+iPhone [0-9]+ \(" | head -1 | sed -E 's/^ +(iPhone [0-9]+) \(.*/\1/')
           echo "Simulator: $DEV"
+          RC=0
           xcodebuild test -project CamScanMe.xcodeproj -scheme CamScanMe \
             -destination "platform=iOS Simulator,name=$DEV" -derivedDataPath simbuild \
-            -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO > /tmp/test.log 2>&1; RC=$?
+            -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO > /tmp/test.log 2>&1 || RC=$?
           grep -E "error:|Test Case .*(passed|failed|skipped)|OCR:|SOLVER:|OSMTEST|TRTEST|UIOCR|UITR|XCTAssert|failed -|\*\* TEST" /tmp/test.log | head -150
+          if [ $RC -ne 0 ]; then tail -60 /tmp/test.log; fi
           exit $RC
 
       - uses: actions/upload-artifact@v4
