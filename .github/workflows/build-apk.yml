@@ -31,6 +31,20 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk "out/CamScanMe-v1.0.${{ github.run_number }}.apk"
 
+      - name: APK size report
+        run: |
+          ls -la out/
+          python3 - <<'PY'
+          import zipfile, glob, collections
+          z = zipfile.ZipFile(glob.glob('out/*.apk')[0])
+          d = collections.Counter()
+          for i in z.infolist():
+              p = i.filename.split('/')
+              d['/'.join(p[:2]) if p[0] in ('lib', 'assets') else p[0]] += i.compress_size
+          for k, v in d.most_common(12):
+              print(f"{v/1e6:7.1f} MB  {k}")
+          PY
+
       - uses: actions/upload-artifact@v4
         with:
           name: CamScanMe-apk

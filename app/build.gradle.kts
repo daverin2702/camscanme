@@ -15,6 +15,8 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         vectorDrawables { useSupportLibrary = true }
+        // Hanya HP Android (ARM); x86 hanya untuk emulator dan memperbesar APK
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -53,6 +55,8 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // pustaka native dikompres di dalam APK (ukuran unduhan jauh lebih kecil)
+        jniLibs.useLegacyPackaging = true
     }
 }
 
