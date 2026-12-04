@@ -34,7 +34,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.ui.draw.zIndex
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.filled.SwapVert
@@ -179,7 +181,7 @@ fun ReorderScreen(docId: String, onBack: () -> Unit) {
             columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
             state = gridState,
             modifier = Modifier.weight(1f).pointerInput(Unit) {
-                androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress(
+                detectDragGesturesAfterLongPress(
                     onDragStart = { pos ->
                         val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
                             pos.x >= info.offset.x && pos.x <= info.offset.x + info.size.width &&
