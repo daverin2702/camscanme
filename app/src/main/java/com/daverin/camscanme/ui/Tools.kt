@@ -187,12 +187,13 @@ class ToolRunner(
     operator fun invoke(tool: ToolId) = exec(tool, null)
 }
 
-private val DOC_TOOLS = setOf(
+// lazy: dibuat setelah enum ToolId siap (hindari nilai null saat inisialisasi berputar)
+private val DOC_TOOLS by lazy { setOf(
     ToolId.SIGN, ToolId.SMART_ERASE, ToolId.TO_WORD, ToolId.TO_EXCEL, ToolId.TO_PPT, ToolId.PDF_TO_IMG,
     ToolId.PDF_TO_LONG, ToolId.WATERMARK, ToolId.REMOVE_MARKS, ToolId.SPLIT, ToolId.REORDER, ToolId.LOCK,
     ToolId.COMPRESS, ToolId.PRINT, ToolId.MERGE,
-)
-private val PHOTO_TOOLS = setOf(ToolId.RESTORE_PHOTO, ToolId.COUNT)
+) }
+private val PHOTO_TOOLS by lazy { setOf(ToolId.RESTORE_PHOTO, ToolId.COUNT) }
 
 @Composable
 fun rememberToolRunner(nav: Nav): ToolRunner {
